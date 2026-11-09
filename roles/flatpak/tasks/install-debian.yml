@@ -1,8 +1,11 @@
 ---
-- apt:
+- name: Install flatpak
+  apt:
     name: flatpak
-    update_cache: yes
+    state: present
+    update_cache: true
   become: true
 
-- shell: "flatpak remote-add --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo"
+- name: Add flathub remote
+  shell: "flatpak remote-add --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo"
   become: true

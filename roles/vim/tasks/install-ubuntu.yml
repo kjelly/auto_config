@@ -1,44 +1,50 @@
 ---
-- apt_repository:
+- name: Add jonathonf vim repository from PPA on Ubuntu (< 24.04)
+  ansible.builtin.apt_repository:
     repo: 'ppa:jonathonf/vim'
     state: present
-    validate_certs: no
+    validate_certs: false
   become: true
+  when:
+    - (ansible_facts['distribution'] == 'Ubuntu' or ansible_facts['distribution'] == 'elementary')
+    - ansible_facts['distribution_version'] is version('24.04', '<')
 
-- name: Install packages
-  apt: name={{ item }} state=present
-  with_items:
-   - vim
-   - libncurses5-dev
-   - libncursesw5-dev
-   - exuberant-ctags
-   - cmake # for YouCompleteMe
-   - python3-dev
-   - "silversearcher-ag"
-   - ruby
-   - "ruby-dev"
-   - "python3-pip"
-   - libtool # for neovim
-   - pkgconf # for neovim
-   - automake # for neovim
-   - luarocks # for neovim
-   - m4 # for neovim
-   - ncurses-dev  # for neovim
-   - ugrep
-
+- name: Install packages (programming)
+  apt:
+    name:
+      - vim
+      - libncurses-dev
+      - exuberant-ctags
+      - cmake # for YouCompleteMe
+      - python3-dev
+      - silversearcher-ag
+      - ruby
+      - ruby-dev
+      - python3-pip
+      - libtool # for neovim
+      - pkgconf # for neovim
+      - automake # for neovim
+      - luarocks # for neovim
+      - m4 # for neovim
+      - ncurses-dev # for neovim
+      - ugrep
+    state: present
   become: true
   ignore_errors: true
-  when: programming == true
+  when: programming | bool
 
-- name: Install vim package
-  apt: name={{ item }} state=present
-  with_items:
-   - gawk
-   - exuberant-ctags
-   - ruby
-   - "ruby-dev"
-   - "silversearcher-ag"
+- name: Install vim package (minimal)
+  apt:
+    name:
+      - vim
+      - gawk
+      - exuberant-ctags
+      - ruby
+      - ruby-dev
+      - silversearcher-ag
+    state: present
   become: true
-  when: programming == false
+  when: not (programming | bool)
 
-- include_tasks: "install-nvim-appimage.yml"
+- name: Include nvim appimage
+  include_tasks: "install-nvim-appimage.yml"

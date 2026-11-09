@@ -2,46 +2,41 @@
 
 - name: Install packages
   apt:
-    name: "{{ item }}"
+    name:
+      - vim
+      - libncurses-dev
+      - exuberant-ctags
+      - cmake # for YouCompleteMe
+      - python3-dev
+      - silversearcher-ag
+      - ruby
+      - ruby-dev
+      - python3-pip
+      - libtool # for neovim
+      - pkgconf # for neovim
+      - automake # for neovim
+      - luarocks # for neovim
+      - m4 # for neovim
+      - ncurses-dev # for neovim
     state: present
-  with_items:
-    - vim
-    - libncurses5-dev
-    - libncursesw5-dev
-    - exuberant-ctags
-    - cmake # for YouCompleteMe
-    - python3-dev
-    - "silversearcher-ag"
-    - ruby
-    - "ruby-dev"
-    - "python3-pip"
-    - libtool # for neovim
-    - pkgconf # for neovim
-    - automake # for neovim
-    - luarocks # for neovim
-    - m4 # for neovim
-    - ncurses-dev  # for neovim
-
   become: true
-  when: programming
+  ignore_errors: true
+  when: programming | bool
 
 - name: Install vim package
   apt:
-    name: "{{ item }}"
+    name:
+      - vim
+      - libncurses-dev
+      - gawk
+      - exuberant-ctags
+      - cmake # for YouCompleteMe
+      - libsm-dev
+      - ruby
+      - ruby-dev
     state: present
-  with_items:
-    - vim
-    - libncurses5-dev
-    - libncursesw5-dev
-    - gawk
-    - exuberant-ctags
-    - cmake # for YouCompleteMe
-    - libsm-dev
-    - ruby
-    - "ruby-dev"
-    - libsm-dev
   become: true
-  when: ansible_distribution == 'Debian' and not programming
+  when: ansible_facts['distribution'] == 'Debian' and not (programming | bool)
 
 - name: Include nvim appimage
   include_tasks: "install-nvim-appimage.yml"

@@ -1,14 +1,20 @@
 ---
-
-- apt_repository:
+- name: Add flatpak repository from PPA on legacy Ubuntu (<= 20.04)
+  ansible.builtin.apt_repository:
     repo: ppa:alexlarsson/flatpak
     state: present
   become: true
+  when:
+    - (ansible_facts['distribution'] == 'Ubuntu' or ansible_facts['distribution'] == 'elementary')
+    - ansible_facts['distribution_version'] is version('20.04', '<=')
 
-- apt:
+- name: Install flatpak
+  apt:
     name: flatpak
-    update_cache: yes
+    state: present
+    update_cache: true
   become: true
 
-- shell: "flatpak remote-add --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo"
+- name: Add flathub remote
+  shell: "flatpak remote-add --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo"
   become: true

@@ -1,44 +1,36 @@
 ---
 - name: Install packages for vim
   dnf:
-    name="{{ item }}"
-    state=present
-  with_items:
-   - vim
-   - the_silver_searcher
-   - ctags-etags
-  sudo: true
-
-
-- name: Install vim package
-  dnf:
-    name: "{{ item }}"
+    name:
+      - vim
+      - the_silver_searcher
+      - ctags-etags
     state: present
-  with_items:
-    - vim
-  sudo: true
-  when: not programming
-
+  become: true
 
 - name: Install vim package
   dnf:
-    name="{{ item }}"
-    state=present
-  with_items:
-    - ctags-etags
-    - libtool
-    - python3-devel
-    - cmake
-    - libtool # for neovim
-    - pkgconf # for neovim
-    - automake # for neovim
-    - luarocks # for neovim
-    - m4 # for neovim
-    - python-virtualenv # for neovim
-    - ncurses-dev  # for neovim
-    - cmake # for neovim
-  sudo: true
-  when: programming
+    name:
+      - vim
+    state: present
+  become: true
+  when: not (programming | bool)
+
+- name: Install vim package
+  dnf:
+    name:
+      - ctags-etags
+      - libtool
+      - python3-devel
+      - cmake
+      - pkgconf # for neovim
+      - automake # for neovim
+      - luarocks # for neovim
+      - m4 # for neovim
+      - ncurses-devel # for neovim
+    state: present
+  become: true
+  when: programming | bool
 
 - name: Include nvim appimage
   include_tasks: "install-nvim-appimage.yml"

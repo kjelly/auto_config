@@ -1,41 +1,37 @@
 ---
 
-- name: Install (neo)vim releated package
+- name: Install (neo)vim related package
   yum:
-    name: "{{ item }}"
+    name:
+      - the_silver_searcher
     state: present
-  with_items:
-    - the_silver_searcher
   become: true
-  when: ansible_distribution == 'CentOS'
+  when: ansible_facts['distribution'] == 'CentOS'
 
-- name: Install vim releated package
+- name: Install vim related package
   ansible.builtin.yum:
-    name: "{{ item }}"
+    name:
+      - vim-enhanced
     state: present
-  with_items:
-    - vim-enhanced
   become: true
-  when: ansible_distribution == 'CentOS' and not programming
+  when: ansible_facts['distribution'] == 'CentOS' and not (programming | bool)
 
 - name: Install package for building neovim
   yum:
-    name: "{{ item }}"
+    name:
+      - cmake
     state: present
-  with_items:
-    - cmake
   become: true
-  when: ansible_distribution == 'CentOS' and programming
+  when: ansible_facts['distribution'] == 'CentOS' and (programming | bool)
 
 - name: Install package for appImage
   yum:
-    name: "{{ item }}"
+    name:
+      - fuse-sshfs
+      - gvfs-fuse
     state: present
-  with_items:
-    - fuse-sshfs
-    - gvfs-fuse
   become: true
-  when: ansible_distribution == 'CentOS'
+  when: ansible_facts['distribution'] == 'CentOS'
 
 - name: Install nvim
   include_tasks: "install-nvim-appimage.yml"

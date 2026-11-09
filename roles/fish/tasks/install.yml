@@ -1,99 +1,98 @@
 ---
-- name: Install bc package(Debian family)
-  apt: name={{ item }} state=present
-  with_items:
-    - bc
+- name: Install bc package (Debian family)
+  apt:
+    name: bc
+    state: present
   become: true
-  when: ansible_os_family == "Debian" or ansible_os_family == "\"elementary\""
+  when: ansible_facts['os_family'] == "Debian" or ansible_facts['distribution'] == "elementary"
 
-- name: Install bc package(RedHat family)
-  yum: name={{ item }} state=present
-  with_items:
-    - bc
+- name: Install bc package (RedHat family)
+  yum:
+    name: bc
+    state: present
   become: true
-  when: ansible_os_family == "RedHat"
+  when: ansible_facts['os_family'] == "RedHat"
 
-- stat: path=/usr/local/bin/fish
-  register: fish_exec
+- name: Check if fish exists in /usr/bin
+  stat:
+    path: /usr/bin/fish
+  register: fish_usr_bin
 
-- set_fact:
-    need_install: "{{ not fish_exec.stat.exists }}"
+- name: Check if fish exists in /usr/local/bin
+  stat:
+    path: /usr/local/bin/fish
+  register: fish_usr_local_bin
 
-- name: get fish version
-  shell: "fish --version|awk '{print $3}'"
+- name: Get fish version
+  shell: "fish --version | awk '{print $3}'"
   register: current_fish_version
+  when: fish_usr_bin.stat.exists or fish_usr_local_bin.stat.exists
   ignore_errors: true
 
-- name: check fish version to decide fish need to be install or not
+- name: Check fish version to decide if fish needs to be installed
   set_fact:
-    need_install: "{{ current_fish_version| version_compare('{{ fish_version }}', '<') }}"
-  when: not need_install
+    need_install: "{{ not (fish_usr_bin.stat.exists or fish_usr_local_bin.stat.exists) or (current_fish_version.stdout is defined and current_fish_version.stdout is version(fish_version, '<')) }}"
   ignore_errors: true
 
-- name: Add nginx stable repository from PPA and install its signing key on Ubuntu target
+- name: Add fish release repository from PPA on Ubuntu (< 24.04)
   ansible.builtin.apt_repository:
     repo: ppa:fish-shell/release-3
   become: true
-  when: (ansible_distribution == 'Ubuntu' or ansible_os_family == "\"elementary\"")
+  when:
+    - (ansible_facts['distribution'] == 'Ubuntu' or ansible_facts['distribution'] == 'elementary')
+    - ansible_facts['distribution_version'] is version('24.04', '<')
 
-- name: Install fish shell
-  apt: name={{ item }} state=present
-  with_items:
-    - fish
+- name: Install fish shell (Debian family)
+  apt:
+    name: fish
+    state: present
   become: true
-  when: (ansible_distribution == 'Ubuntu' or ansible_os_family == "\"elementary\"")
+  when: ansible_facts['os_family'] == "Debian" or ansible_facts['distribution'] == "Ubuntu"
 
-- name: Install fish shell
-  yum: name={{ item }} state=present
-  with_items:
-    - fish
+- name: Install fish shell (CentOS)
+  yum:
+    name: fish
+    state: present
   become: true
-  when: (ansible_distribution == 'CentOS')
+  when: ansible_facts['distribution'] == 'CentOS'
 
-
-- name: Install fish dependent package
-  apt: name={{ item }} state=present
-  with_items:
-    - build-essential
-    - ncurses-dev
-    - libncurses5-dev
-    - gettext
-    - autoconf
+- name: Install fish dependent package (Ubuntu / Debian)
+  apt:
+    name:
+      - build-essential
+      - libncurses-dev
+      - gettext
+      - autoconf
+    state: present
   become: true
-  when: (ansible_distribution == 'Ubuntu' or ansible_os_family == "\"elementary\"") and need_install
+  when: ansible_facts['os_family'] == "Debian" and need_install
+  ignore_errors: true
 
-- name: Install fish dependent package
-  apt: name={{ item }} state=present
-  with_items:
-    - build-essential
-    - ncurses-dev
-    - libncurses5-dev
-    - gettext
-    - autoconf
+- name: Install fish dependent package (CentOS)
+  yum:
+    name: ncurses-devel
+    state: present
   become: true
-  when: ansible_distribution == 'Debian' and need_install
+  when: ansible_facts['distribution'] == 'CentOS' and need_install
 
-- name: Install fish dependent package
-  yum: name={{ item }} state=present
-  with_items:
-    - ncurses-devel
+- name: Install fish dependent package (Fedora)
+  dnf:
+    name:
+      - ncurses-devel
+      - gcc-c++
+    state: present
   become: true
-  when: ansible_distribution == 'CentOS' and need_install
-
-- name: Install fish dependent package
-  dnf: name={{ item }} state=present
-  with_items:
-    - ncurses-devel
-    - gcc-c++
-  become: true
-  when: ansible_distribution == 'Fedora' and need_install
+  when: ansible_facts['distribution'] == 'Fedora' and need_install
 
 - name: install oh-my-fish
-  git: repo=https://github.com/oh-my-fish/oh-my-fish
-       dest="~/.local/share/omf"
+  git:
+    repo: https://github.com/oh-my-fish/oh-my-fish
+    dest: "~/.local/share/omf"
 
 - name: clone fzf
-  git: repo=https://github.com/junegunn/fzf dest=~/.fzf
+  git:
+    repo: https://github.com/junegunn/fzf
+    dest: ~/.fzf
   ignore_errors: true
 
 - name: install fzf
