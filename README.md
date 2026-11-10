@@ -18,6 +18,6 @@ $ ./run.py -p pc.yml -a config # generate configurations only
 
 ## init nvim
 ```
-curl https://raw.githubusercontent.com/kjelly/auto_config/master/scripts/init_nvim.sh |bash &&
-curl https://raw.githubusercontent.com/kjelly/auto_config/master/scripts/init_nvimrc.sh | bash
+curl https://raw.githubusercontent.com/kjelly/auto_config/master/scripts/init_nvim.sh | bash &&
+nu -c (http get https://raw.githubusercontent.com/kjelly/auto_config/master/scripts/init_nvimrc.nu)
 ```
