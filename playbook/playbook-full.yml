@@ -8,7 +8,6 @@
       group: localhost
   roles:
       - activator
-      - atom
       - bash
       - common-packages
       - desktop-packages
@@ -21,4 +20,3 @@
       - xbindkeys
       - zsh
       - fish
-      - byobu
