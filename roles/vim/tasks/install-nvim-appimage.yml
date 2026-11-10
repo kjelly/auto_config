@@ -1,7 +1,7 @@
 ---
 - name: Download appimage
   get_url:
-    url: https://github.com/neovim/neovim/releases/download/stable/nvim.appimage
+    url: "{{ neovim_appimage_url }}"
     dest: /opt/nvim.appimage
     mode: 0755
   become: true
