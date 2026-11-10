@@ -9,12 +9,74 @@ is managed by Ansible. We don't need to modify configurations manually.
 $ git clone https://github.com/kjelly/auto_config
 $ cd auto_config
 $ ./install-deb-dependency.sh # for ubuntu 16.04. It's needed only once.
-$ cp playbook-full.yml pc.yml
+$ cp playbook/playbook-full.yml pc.yml
 $ # modify pc.yml
 $ sudo ls # It's needed for installing softwares.
-$ ./run.py -p pc.yml -a deploy # install softwares and generate configurations for them
-$ ./run.py -p pc.yml -a config # generate configurations only
+$ ./nrun.py -p pc.yml -a deploy # install softwares and generate configurations for them
+$ ./nrun.py -p pc.yml -a config # generate configurations only
 ```
+
+Use `nrun.py -r vim fish -a config` to select roles directly, or
+`nrun.py --playbook pc.yml -a config` to use an existing playbook. `--role` and
+`--playbook` are mutually exclusive. `./nrun.py --help` shows grouped options,
+defaults and examples; `./nrun.py --list-roles` lists local roles from the
+repository and configured role paths. Similar unknown role names produce a
+suggestion; Ansible still resolves roles, including collection roles.
+
+Use `--` to forward Ansible arguments without wrapper interpretation:
+
+```bash
+./nrun.py -r vim fish -- --check --diff
+./nrun.py -p pc.yml -- -e '{"developer_packages_optional_tools": ["sbt", "vifm"]}'
+```
+
+Forwarding extra arguments without `--` remains supported. Options after `--`
+belong entirely to Ansible, including `--user` and `--inventory`; put wrapper
+options before it. Wrapper `--user` sets the Ansible connection user.
+`--sudo-user USER` runs the controller under `sudo -u USER` independently:
+
+```bash
+./nrun.py -r vim --user ubuntu --sudo-user root -- --become --ask-become-pass
+```
+
+Target privilege escalation is controlled by Ansible's `--become` options.
+Legacy `--sudo` retains controller sudo as the resolved connection user and
+prints a migration hint; it cannot be combined with `--sudo-user`.
+
+Role mode defaults to `programming=true`; add `--no-programming` (or the Ansible
+argument `-e programming=false`) to match the mini playbook. `--programming` and
+`--no-programming` apply only to role mode. Playbook mode preserves the file's
+variables, roles and tasks.
+Piped JSON settings remain supported, for example
+`printf '%s' '{"programming": false}' | ./nrun.py -r vim`.
+Accepted JSON keys are `user`, `action`, `inventory`, `roles`, `programming`,
+`host`, and the legacy targeting fields `group` and `remote_host`. Unknown keys
+and invalid types are rejected. Settings use this precedence:
+defaults < stdin JSON < explicitly supplied wrapper options. This changes the
+old behavior where stdin could override explicit CLI arguments. In particular,
+`-r` overrides JSON `roles`, and `--host` overrides JSON `group`/`remote_host`.
+Without `--host`, legacy `group`/`remote_host` override the values derived from
+the resolved `host`. JSON `programming` affects only generated role playbooks.
+Ansible `-e` arguments are appended last and override wrapper variables and
+playbook variables according to Ansible's precedence rules.
+
+`./nrun.py -r vim --print-command` previews the command and generated playbook
+without invoking Ansible or sudo or creating temporary files. Its command uses
+`<generated-playbook>` as a placeholder; it is a preview, not a reusable script.
+For an existing playbook, the preview shows the command referencing that file.
+Run from the repository root so Ansible finds its configuration and roles.
+
+With the default inventory, `--host ubuntu26` adds `ubuntu26` to the `remote`
+group through a temporary inventory source. Task output and PLAY RECAP show
+`ubuntu26`, and SSH still resolves that alias through your SSH configuration.
+The repository inventory remains loaded for its group/host variables. Generated
+inventory files are removed after execution and shown by `--print-command`.
+Custom `-i/--inventory` sources are used as supplied; their inventory host names
+determine the names displayed by Ansible.
+
+`run.py -p ...` remains a compatibility entry point using the same runner, with
+its historical `-vvvv` default. Both entry points return Ansible's exit status,
+preserve argument boundaries, and clean generated playbooks after execution.
 
 ## init nvim
 ```
@@ -79,8 +141,9 @@ ANSIBLE_STDOUT_CALLBACK=ansible.posix.json \
 just ansible-report report.json
 ```
 
-Use `ansible-playbook` directly for this capture: `run.py` and `nrun.py` print
-additional text, so their stdout is not a JSON report. Keep the original command's
+`run.py` and `nrun.py` also support this capture: command diagnostics go to stderr,
+leaving stdout for Ansible output (for example, substitute
+`./nrun.py -p pc.yml -a config` for the command above). Keep the original command's
 exit status as well. `ansible_task_view.py` accepts a filename or stdin; it exits
 0 for success, 1 for failed/unreachable tasks or recap counts, and 2 for invalid
 or incomplete reports. It reports task failures even if later ignored/rescued.

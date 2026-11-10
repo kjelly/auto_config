@@ -7,13 +7,22 @@ See [README.md](README.md) for tool ownership and optional package variables.
 
 - Run from the repository root so `ansible.cfg`, `roles/`, and `library/` resolve.
 - Selected roles: `./nrun.py -r vim fish -a deploy --host ubuntu26`.
-- Selected playbook: `./run.py -p playbook/playbook-mini.yml -a config`.
+- Selected playbook: `./nrun.py -p playbook/playbook-mini.yml -a config`.
+  `--role` and `--playbook` are mutually exclusive; `run.py -p ...` remains a
+  compatibility entry point with verbose output enabled by default.
+- Use `--` to forward Ansible arguments verbatim. `--list-roles` lists local
+  roles; `--print-command` previews without execution. Wrapper diagnostics use
+  stderr, leaving stdout for Ansible output.
+- `--user` selects the Ansible connection user; `--sudo-user USER` selects the
+  controller's sudo user. Legacy `--sudo` retains its original behavior.
+- Settings precedence is defaults < stdin JSON < explicit wrapper options;
+  Ansible `-e` arguments are appended last. See README for supported JSON keys.
 - `--host` selects an SSH alias through the remote inventory; omit it for local.
   Remote/system changes require authorization for the target and action.
 - Actions dispatch through `roles/<role>/tasks/main.yml` to `install`, `config`,
   or `deploy`; some roles also support `simple`. Inspect the role before using it.
-- The Python wrappers currently do not propagate Ansible's exit status. Inspect
-  PLAY RECAP as well. `just ansible-report report.json` checks JSON callback output.
+- Both Python wrappers propagate Ansible's exit status. Inspect PLAY RECAP as
+  well. `just ansible-report report.json` checks JSON callback output.
 
 ## Ownership
 
