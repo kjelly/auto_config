@@ -32,7 +32,8 @@ flutter_version: 3.19.6
 flutter_download_url: https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_{{ flutter_version }}-stable.tar.xz
 fd_version: v9.0.0
 fd_download_url: https://github.com/sharkdp/fd/releases/download/{{fd_version}}/fd-{{fd_version}}-x86_64-unknown-linux-gnu.tar.gz
-broot_download_url: https://dystroy.org/broot/download/x86_64-linux/broot
+broot_target: "{{ {'x86_64': 'x86_64-linux', 'aarch64': 'aarch64-unknown-linux-gnu'}[ansible_architecture] }}"
+broot_download_url: "https://dystroy.org/broot/download/{{ broot_target }}/broot"
 terraformls_version: 0.28.1
 marksman_version: 2022-06-23
 docker_compose_version: v2.10.2

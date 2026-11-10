@@ -131,6 +131,12 @@ export LP_PS1_PREFIX="[+${SHLVL}]"
 
 source ~/.local_bashrc
 
+# BEGIN ANSIBLE MANAGED BROOT
+if [ -f "$HOME/.config/broot/br.bash" ]; then
+  . "$HOME/.config/broot/br.bash"
+fi
+# END ANSIBLE MANAGED BROOT
+
 # if $STY is not set...
 if [ -z "$STY" ]; then
     # exec screen -ARR

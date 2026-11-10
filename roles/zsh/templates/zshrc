@@ -84,6 +84,12 @@ source $ZSH/oh-my-zsh.sh
 # alias ohmyzsh="mate ~/.oh-my-zsh"
 setopt append_history no_inc_append_history no_share_history
 source ~/.local_zshrc
+
+# BEGIN ANSIBLE MANAGED BROOT
+if [ -f "$HOME/.config/broot/br.zsh" ]; then
+  . "$HOME/.config/broot/br.zsh"
+fi
+# END ANSIBLE MANAGED BROOT
 export VIM_CONFIG="{{ HOME_PATH }}/.config/nvim/init.vim"
 setopt PROMPT_SUBST
 export CDPATH=.:~:~/nfs

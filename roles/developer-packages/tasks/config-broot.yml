@@ -1,0 +1,60 @@
+---
+- name: Create broot configuration directories
+  ansible.builtin.file:
+    path: "{{ ansible_env.HOME }}/{{ item }}"
+    state: directory
+    mode: '0755'
+  loop:
+    - .config/broot
+    - .config/fish/functions
+
+- name: Copy broot configuration
+  ansible.builtin.copy:
+    src: broot/conf.hjson
+    dest: "{{ ansible_env.HOME }}/.config/broot/conf.hjson"
+    mode: '0644'
+
+- name: Generate broot shell functions
+  ansible.builtin.command:
+    argv:
+      - "{{ ansible_env.HOME }}/.local/bin/broot"
+      - --print-shell-function
+      - "{{ item }}"
+  loop:
+    - bash
+    - zsh
+    - fish
+  register: broot_shell_functions
+  changed_when: false
+
+- name: Install broot shell functions
+  ansible.builtin.copy:
+    content: "{{ item.stdout }}\n"
+    dest: "{{ ansible_env.HOME }}/{{ '.config/fish/functions/br.fish' if item.item == 'fish' else '.config/broot/br.' ~ item.item }}"
+    mode: '0644'
+  loop: "{{ broot_shell_functions.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+  register: broot_shell_function_files
+
+- name: Load broot shell functions in Bash and Zsh
+  ansible.builtin.blockinfile:
+    path: "{{ ansible_env.HOME }}/.{{ item }}rc"
+    create: true
+    mode: '0644'
+    marker: '# {mark} ANSIBLE MANAGED BROOT'
+    block: |
+      if [ -f "$HOME/.config/broot/br.{{ item }}" ]; then
+        . "$HOME/.config/broot/br.{{ item }}"
+      fi
+  loop:
+    - bash
+    - zsh
+
+- name: Record broot shell integration state
+  ansible.builtin.command:
+    argv:
+      - "{{ ansible_env.HOME }}/.local/bin/broot"
+      - --set-install-state
+      - installed
+  changed_when: broot_shell_function_files.changed

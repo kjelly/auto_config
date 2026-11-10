@@ -1,0 +1,25 @@
+---
+- name: Check broot platform support
+  ansible.builtin.assert:
+    that:
+      - ansible_system == 'Linux'
+      - ansible_architecture in ['x86_64', 'aarch64']
+    fail_msg: Broot installation currently supports Linux x86_64 and aarch64.
+
+- name: Create broot executable directory
+  ansible.builtin.file:
+    path: "{{ ansible_env.HOME }}/.local/bin"
+    state: directory
+    mode: '0755'
+
+- name: Download broot executable
+  ansible.builtin.get_url:
+    url: "{{ broot_download_url }}"
+    dest: "{{ ansible_env.HOME }}/.local/bin/broot"
+    mode: '0755'
+
+- name: Provide br for non-interactive callers
+  ansible.builtin.file:
+    src: "{{ ansible_env.HOME }}/.local/bin/broot"
+    dest: "{{ ansible_env.HOME }}/.local/bin/br"
+    state: link

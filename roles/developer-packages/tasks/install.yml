@@ -2,6 +2,9 @@
 - name: Install version managers
   ansible.builtin.import_tasks: install-version-managers.yml
 
+- name: Install broot
+  ansible.builtin.import_tasks: install-broot.yml
+
 - name: Install package
   ansible.builtin.apt:
       name: "{{ item }}"

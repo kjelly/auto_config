@@ -4,3 +4,6 @@
 - name: Configure version managers
   ansible.builtin.import_tasks: config-version-managers.yml
 
+- name: Configure broot
+  ansible.builtin.import_tasks: config-broot.yml
+
