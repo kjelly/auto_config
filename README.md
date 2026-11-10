@@ -55,3 +55,41 @@ Starship for its prompt and does not compile Go helpers.
 `desktop_caps_option` (default `ctrl:nocaps`) to select the Caps mapping. The
 persistent keyboard setting preserves other XKB options and applies on the next
 session; deployment does not change the current display's keymap.
+
+## Repository utilities
+
+- `just vim-config` runs the Vim role's configuration-only `simple` action.
+- `nu scripts/setup-k9s-eink.nu` selects the transparent k9s skin while preserving
+  other configuration keys. It uses `$XDG_CONFIG_HOME/k9s` (default
+  `~/.config/k9s`); `--config-dir <directory>` overrides that directory.
+- `nu find-big-dir.nu <directory>` lists immediate subdirectories, including
+  hidden ones, by allocated disk size. It requires GNU `du`, never invokes sudo,
+  and reports unreadable entries in the `error` column. Each traversal stays on
+  its starting filesystem.
+- `nvim --startuptime startup.log` produces a timing log;
+  `just vim-startup startup.log` sorts sourced scripts by their **self** time,
+  retaining full filenames. `show-clock.py` also accepts stdin.
+
+For an Ansible JSON report, use the `ansible.posix.json` callback (requires the
+`ansible.posix` collection), then inspect it through the Justfile workflow:
+
+```bash
+ANSIBLE_STDOUT_CALLBACK=ansible.posix.json \
+  ansible-playbook -i hosts pc.yml -e group=local -e action=config > report.json
+just ansible-report report.json
+```
+
+Use `ansible-playbook` directly for this capture: `run.py` and `nrun.py` print
+additional text, so their stdout is not a JSON report. Keep the original command's
+exit status as well. `ansible_task_view.py` accepts a filename or stdin; it exits
+0 for success, 1 for failed/unreachable tasks or recap counts, and 2 for invalid
+or incomplete reports. It reports task failures even if later ignored/rescued.
+Reports may contain host details and module output; keep them out of Git.
+
+`local.nu` exports `tmuxr` (open a window in the current directory) and
+`tn [directory]` (focus a Neovim pane in that directory or open one). Without a
+directory, `tn` asks zoxide interactively. The configured Nushell directory-change
+hook loads these project helpers. The root `vimrc` is retained as a historical
+reference; current deployments use `roles/vim/files/` and do not source it.
+
+Utility regression checks: `python3 -m unittest discover -s tests -v`.
