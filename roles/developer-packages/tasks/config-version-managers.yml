@@ -1,0 +1,58 @@
+---
+- name: Create Fish configuration directory
+  ansible.builtin.file:
+    path: "{{ ansible_env.HOME }}/.config/fish/conf.d"
+    state: directory
+    mode: '0755'
+
+- name: Configure version manager paths in Fish
+  ansible.builtin.copy:
+    src: version-managers.fish
+    dest: "{{ ansible_env.HOME }}/.config/fish/conf.d/version-managers.fish"
+    mode: '0644'
+
+- name: Check for existing Fish configuration
+  ansible.builtin.stat:
+    path: "{{ ansible_env.HOME }}/.config/fish/config.fish"
+  register: developer_fish_config
+
+- name: Remove legacy unconditional asdf Fish sourcing
+  ansible.builtin.lineinfile:
+    path: "{{ ansible_env.HOME }}/.config/fish/config.fish"
+    line: source ~/.asdf/asdf.fish
+    state: absent
+  when: developer_fish_config.stat.exists
+
+- name: Remove legacy asdf Bash and Zsh sourcing
+  ansible.builtin.lineinfile:
+    path: "{{ ansible_env.HOME }}/{{ item }}"
+    line: '. $HOME/.asdf/asdf.sh'
+    state: absent
+  loop:
+    - .bashrc
+    - .zshrc
+
+- name: Prefer the asdf binary over legacy Fish initialization
+  ansible.builtin.replace:
+    path: "{{ ansible_env.HOME }}/.config/fish/config.fish"
+    regexp: '^if test -z "\$VIRTUAL_ENV"; and test -f "\$HOME/\.asdf/asdf\.fish"$'
+    replace: 'if not test -x "$HOME/.local/bin/asdf"; and test -z "$VIRTUAL_ENV"; and test -f "$HOME/.asdf/asdf.fish"'
+  when: developer_fish_config.stat.exists
+
+- name: Configure version manager paths in Bash and Zsh
+  ansible.builtin.blockinfile:
+    path: "{{ ansible_env.HOME }}/{{ item }}"
+    create: true
+    mode: '0644'
+    marker: '# {mark} ANSIBLE MANAGED VERSION MANAGERS'
+    block: |
+      case ":$PATH:" in
+        *":$HOME/.local/bin:"*) ;;
+        *) export PATH="$HOME/.local/bin:$PATH" ;;
+      esac
+      if [ -x "$HOME/.local/bin/asdf" ]; then
+        export PATH="${ASDF_DATA_DIR:-$HOME/.asdf}/shims:$PATH"
+      fi
+  loop:
+    - .bashrc
+    - .zshrc

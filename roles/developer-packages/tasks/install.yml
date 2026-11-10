@@ -1,4 +1,6 @@
 ---
+- name: Install version managers
+  ansible.builtin.import_tasks: install-version-managers.yml
 
 - name: Install package
   ansible.builtin.apt:

@@ -1,0 +1,76 @@
+---
+- name: Check version manager platform support
+  ansible.builtin.assert:
+    that:
+      - ansible_system == 'Linux'
+      - ansible_architecture in ['x86_64', 'aarch64']
+    fail_msg: Version manager binaries currently support Linux x86_64 and aarch64.
+
+- name: Install version manager dependencies
+  ansible.builtin.package:
+    name:
+      - bash
+      - ca-certificates
+      - curl
+      - git
+      - tar
+    state: present
+  become: true
+
+- name: Create version manager directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: '0755'
+  loop:
+    - "{{ ansible_env.HOME }}/.local/bin"
+    - "{{ ansible_env.HOME }}/.asdf/shims"
+
+- name: Check installed asdf version
+  ansible.builtin.command:
+    argv:
+      - "{{ ansible_env.HOME }}/.local/bin/asdf"
+      - version
+  register: asdf_installed
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Install pinned asdf binary
+  when: not ansible_check_mode and (asdf_installed.rc != 0 or (asdf_installed.stdout.split() | first | default('')) != 'v' ~ asdf_version)
+  block:
+    - name: Create asdf download directory
+      ansible.builtin.tempfile:
+        state: directory
+        path: /tmp
+        prefix: codex-task.
+      register: asdf_download_dir
+
+    - name: Download asdf archive
+      ansible.builtin.get_url:
+        url: "{{ asdf_download_url }}"
+        checksum: "{{ asdf_checksums[asdf_arch] }}"
+        dest: "{{ asdf_download_dir.path }}/asdf.tar.gz"
+        mode: '0600'
+
+    - name: Install asdf executable
+      ansible.builtin.unarchive:
+        src: "{{ asdf_download_dir.path }}/asdf.tar.gz"
+        dest: "{{ ansible_env.HOME }}/.local/bin"
+        remote_src: true
+        include:
+          - asdf
+        mode: '0755'
+  always:
+    - name: Remove asdf download directory
+      ansible.builtin.file:
+        path: "{{ asdf_download_dir.path }}"
+        state: absent
+      when: asdf_download_dir.path is defined
+
+- name: Install pinned mise executable
+  ansible.builtin.get_url:
+    url: "{{ mise_download_url }}"
+    checksum: "sha256:{{ mise_checksum_url }}"
+    dest: "{{ ansible_env.HOME }}/.local/bin/mise"
+    mode: '0755'

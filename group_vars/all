@@ -1,5 +1,15 @@
 ---
 httpd_port: 80
+asdf_version: 0.20.2
+asdf_arch: "{{ {'x86_64': 'amd64', 'aarch64': 'arm64'}[ansible_architecture] }}"
+asdf_download_url: "https://github.com/asdf-vm/asdf/releases/download/v{{ asdf_version }}/asdf-v{{ asdf_version }}-linux-{{ asdf_arch }}.tar.gz"
+asdf_checksums:
+  amd64: sha256:6d45e6fab12f50a259b5643adf06a2e77af30a87300b4402440eda09af467a6d
+  arm64: sha256:356e135a608bdfba34038c1f18c4b82434d7b6d546e30dbf372c61baaa2f442c
+mise_version: 2026.11.5
+mise_arch: "{{ {'x86_64': 'x64', 'aarch64': 'arm64'}[ansible_architecture] }}"
+mise_download_url: "https://github.com/jdx/mise/releases/download/v{{ mise_version }}/mise-v{{ mise_version }}-linux-{{ mise_arch }}"
+mise_checksum_url: "https://github.com/jdx/mise/releases/download/v{{ mise_version }}/SHASUMS256.txt"
 fish_version: 3.7.1
 neovim_release: stable
 neovim_appimage_url: "https://github.com/neovim/neovim/releases/download/{{ neovim_release }}/nvim-linux-{{ {'x86_64': 'x86_64', 'aarch64': 'arm64'}[ansible_architecture] }}.appimage"

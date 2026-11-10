@@ -1,26 +1,6 @@
 ---
 - copy: src="gitconfig" dest="~/.gitconfig"
 
-- git:
-    repo: https://github.com/asdf-vm/asdf.git
-    dest: "~/.asdf"
-    version: v0.8.0
-
-- lineinfile:
-    path: "~/.config/fish/config.fish"
-    state: "present"
-    line: "source ~/.asdf/asdf.fish"
-  ignore_errors: true
-
-- lineinfile:
-    path: "~/.bashrc"
-    state: "present"
-    line: ". $HOME/.asdf/asdf.sh"
-  ignore_errors: true
-
-- lineinfile:
-    path: "~/.zshrc"
-    state: "present"
-    line: ". $HOME/.asdf/asdf.sh"
-  ignore_errors: true
+- name: Configure version managers
+  ansible.builtin.import_tasks: config-version-managers.yml
 

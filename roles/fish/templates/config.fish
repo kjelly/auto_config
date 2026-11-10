@@ -28,7 +28,7 @@ set -gx FISH_INIT_PATH 1
 #set -g __fish_vi_mode 1
 set -g fish_key_bindings fish_default_key_bindings
 
-if test -z "$VIRTUAL_ENV"; and test -f "$HOME/.asdf/asdf.fish"
+if not test -x "$HOME/.local/bin/asdf"; and test -z "$VIRTUAL_ENV"; and test -f "$HOME/.asdf/asdf.fish"
   source "$HOME/.asdf/asdf.fish"
 end
 
