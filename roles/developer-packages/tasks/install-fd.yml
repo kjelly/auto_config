@@ -1,0 +1,18 @@
+---
+- name: Install fd package
+  ansible.builtin.package:
+    name: fd-find
+    state: present
+  become: true
+
+- name: Create user executable directory for fd
+  ansible.builtin.file:
+    path: "{{ ansible_env.HOME }}/.local/bin"
+    state: directory
+    mode: '0755'
+
+- name: Provide the fd command on all supported distributions
+  ansible.builtin.file:
+    src: "{{ '/usr/bin/fdfind' if ansible_os_family == 'Debian' else '/usr/bin/fd' }}"
+    dest: "{{ ansible_env.HOME }}/.local/bin/fd"
+    state: link

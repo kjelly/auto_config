@@ -1,0 +1,21 @@
+---
+- name: Install optional micro editor
+  ansible.builtin.package:
+    name: micro
+    state: present
+  become: true
+  when: "'micro' in developer_packages_optional_tools"
+
+- name: Install optional vifm and Python helper dependencies
+  ansible.builtin.package:
+    name:
+      - vifm
+      - python3-magic
+      - xxd
+    state: present
+  become: true
+  when: "'vifm' in developer_packages_optional_tools"
+
+- name: Install optional sbt
+  ansible.builtin.include_tasks: install-sbt.yml
+  when: "'sbt' in developer_packages_optional_tools"

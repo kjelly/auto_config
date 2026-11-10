@@ -1,0 +1,27 @@
+---
+- name: Create Fish drop-in directory
+  ansible.builtin.file:
+    path: "{{ ansible_env.HOME }}/.config/fish/conf.d"
+    state: directory
+    mode: '0755'
+
+- name: Configure shared developer tools in Fish
+  ansible.builtin.copy:
+    src: developer-tools.fish
+    dest: "{{ ansible_env.HOME }}/.config/fish/conf.d/developer-tools.fish"
+    mode: '0644'
+
+- name: Check existing Fish config for legacy initialization
+  ansible.builtin.stat:
+    path: "{{ ansible_env.HOME }}/.config/fish/config.fish"
+  register: fish_developer_config
+
+- name: Remove legacy developer tool initialization from main Fish config
+  ansible.builtin.lineinfile:
+    path: "{{ ansible_env.HOME }}/.config/fish/config.fish"
+    line: "{{ item }}"
+    state: absent
+  loop:
+    - zoxide init fish | source
+    - carapace _carapace | source
+  when: fish_developer_config.stat.exists

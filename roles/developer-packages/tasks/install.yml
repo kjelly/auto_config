@@ -1,74 +1,24 @@
 ---
+- name: Validate optional developer tools
+  ansible.builtin.assert:
+    that:
+      - developer_packages_optional_tools | difference(['sbt', 'micro', 'vifm']) | length == 0
+
+- name: Install build and Python development packages
+  ansible.builtin.import_tasks: install-build-tools.yml
+
 - name: Install version managers
   ansible.builtin.import_tasks: install-version-managers.yml
+
+- name: Install shared CLI tools
+  ansible.builtin.import_tasks: install-cli.yml
 
 - name: Install broot
   ansible.builtin.import_tasks: install-broot.yml
 
-- name: Install package
-  ansible.builtin.apt:
-      name: "{{ item }}"
-      state: present
-  with_items:
-      - git
-  become: true
-  when: ansible_distribution == 'Ubuntu'
+- name: Install optional developer tools
+  ansible.builtin.import_tasks: install-optional.yml
 
-- name: Install package
-  ansible.builtin.dnf:
-      name: "{{ item }}"
-      state: present
-  with_items:
-      - git
-  become: true
-  when: ansible_distribution == 'Fedora'
-
-- name: Download nodejs
-  ansible.builtin.get_url:
-      url: "{{ nodejs_download_url }}"
-      dest: "~/nodejs.tar.xz"
-      mode: "0644"
-
-- name: Unarchive nodejs
-  ansible.builtin.unarchive:
-      src: "~/nodejs.tar.xz"
-      dest: "~"
-      remote_src: true
-
-- name: Remove node symlink
-  ansible.builtin.file:
-      path: "~/node"
-      state: absent
-  ignore_errors: true
-
-- name: Create node symlink
-  ansible.builtin.file:
-      state: link
-      src: "~/node-{{ nodejs_version }}-linux-x64"
-      dest: "~/node"
-
-- name: Download golang
-  ansible.builtin.get_url:
-      url: "{{ golang_download_url }}"
-      dest: "~/golang.tar.gz"
-      mode: "0644"
-
-- name: Unarchive golang
-  ansible.builtin.unarchive:
-      src: "~/golang.tar.gz"
-      dest: "~/.local/"
-      remote_src: true
-      mode: "0755"
-
-- name: Download flutter
-  ansible.builtin.get_url:
-      url: "{{ flutter_download_url }}"
-      dest: "~/flutter.tar.xz"
-      mode: "0644"
-
-- name: Unarchive flutter
-  ansible.builtin.unarchive:
-      src: "~/flutter.tar.xz"
-      dest: "~"
-      remote_src: true
-      mode: "0755"
+- name: Install existing language runtime bundles
+  ansible.builtin.import_tasks: install-runtimes.yml
+  when: developer_packages_install_legacy_runtimes | bool

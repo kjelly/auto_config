@@ -76,7 +76,14 @@ if ! shopt -oq posix; then
   fi
 fi
 
-source /usr/local/bin/virtualenvwrapper.sh
+for virtualenvwrapper_script in /usr/share/virtualenvwrapper/virtualenvwrapper.sh /usr/bin/virtualenvwrapper.sh /usr/local/bin/virtualenvwrapper.sh; do
+  if [ -f "$virtualenvwrapper_script" ]; then
+    export VIRTUALENVWRAPPER_PYTHON=/usr/bin/python3
+    source "$virtualenvwrapper_script"
+    break
+  fi
+done
+unset virtualenvwrapper_script
 
 # Color the colon red if root
 COLON_COLOR='0m'

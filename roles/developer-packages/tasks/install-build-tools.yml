@@ -1,0 +1,6 @@
+---
+- name: Install build and Python development dependencies
+  ansible.builtin.package:
+    name: "{{ ['build-essential', 'python3-dev', 'python3-pip', 'python3-venv', 'virtualenvwrapper', 'git', 'unzip'] if ansible_os_family == 'Debian' else ['make', 'automake', 'gcc', 'gcc-c++', 'kernel-devel', 'python3-devel', 'python3-pip', 'python3-virtualenv', 'python3-virtualenvwrapper', 'git', 'unzip'] }}"
+    state: present
+  become: true

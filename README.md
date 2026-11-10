@@ -21,3 +21,30 @@ $ ./run.py -p pc.yml -a config # generate configurations only
 curl https://raw.githubusercontent.com/kjelly/auto_config/master/scripts/init_nvim.sh | bash &&
 nu -c (http get https://raw.githubusercontent.com/kjelly/auto_config/master/scripts/init_nvimrc.nu)
 ```
+
+
+## Developer and desktop tools
+
+`developer-packages` owns build/Python dependencies and the shared CLI tools
+Starship, zoxide, carapace, bat, fd, and Oh My Posh. Python development dependencies and
+virtualenvwrapper use distribution packages rather than system-wide pip installs.
+Fish and Nushell roles own their shell initialization. Nushell defaults to
+Starship; select `nushell_prompt: oh-my-posh` explicitly to use Oh My Posh.
+Missing Starship does not implicitly activate Oh My Posh.
+
+Optional tools are selected in playbook variables (none are enabled by default):
+
+```yaml
+vars:
+  developer_packages_optional_tools: [sbt, micro, vifm]
+  developer_packages_install_legacy_runtimes: false
+```
+
+The full playbook keeps sbt and vifm enabled. `developer_packages_install_legacy_runtimes`
+defaults to `true` to preserve the existing Node.js, Go, and Flutter bundle installs;
+set it to `false` when deploying only the consolidated developer tools.
+
+`desktop-packages` owns xbindkeys, Xmodmap, and the Python 3 key helper. Configure
+`desktop_caps_option` (default `ctrl:nocaps`) to select the Caps mapping. The
+persistent keyboard setting preserves other XKB options and applies on the next
+session; deployment does not change the current display's keymap.

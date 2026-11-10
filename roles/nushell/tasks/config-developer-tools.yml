@@ -1,0 +1,111 @@
+---
+- name: Validate Nushell prompt choice
+  ansible.builtin.assert:
+    that:
+      - nushell_prompt in ['starship', 'oh-my-posh']
+
+- name: Create Nushell config directory
+  ansible.builtin.file:
+    path: "{{ ansible_env.HOME }}/.config/nushell"
+    state: directory
+    mode: '0755'
+
+- name: Remove legacy duplicate zoxide hook
+  ansible.builtin.blockinfile:
+    path: "{{ ansible_env.HOME }}/.config/nushell/config.nu"
+    marker: '# {mark} ANSIBLE MANAGED BLOCK - nushell zoxide config'
+    state: absent
+
+- name: Check existing Nushell prompt configuration
+  ansible.builtin.stat:
+    path: "{{ ansible_env.HOME }}/.config/nushell/config.nu"
+  register: nushell_existing_prompt_config
+
+- name: Remove legacy unmanaged Oh My Posh initialization
+  ansible.builtin.replace:
+    path: "{{ ansible_env.HOME }}/.config/nushell/config.nu"
+    regexp: '(?m)^source ~/[.]oh-my-posh[.]nu\n(?!# END ANSIBLE MANAGED BLOCK - oh-my-posh)'
+    replace: ''
+  when: nushell_existing_prompt_config.stat.exists
+
+# config.nu and scripts/shell-integration.nu already own zoxide tracking and
+# carapace completion. Do not replace these with a second generated hook.
+- name: Check Oh My Posh executable
+  ansible.builtin.stat:
+    path: "{{ ansible_env.HOME }}/.local/bin/oh-my-posh"
+  register: nushell_posh_binary
+
+- name: Configure Oh My Posh for Nushell
+  when: nushell_prompt == 'oh-my-posh' and nushell_posh_binary.stat.exists
+  block:
+    - name: Copy Nushell prompt theme
+      ansible.builtin.copy:
+        src: theme.omp.json
+        dest: "{{ ansible_env.HOME }}/.posh.omp.json"
+        mode: '0600'
+
+    - name: Generate Nushell prompt initialization
+      ansible.builtin.command:
+        argv:
+          - "{{ ansible_env.HOME }}/.local/bin/oh-my-posh"
+          - init
+          - nu
+          - --print
+          - --config
+          - "{{ ansible_env.HOME }}/.posh.omp.json"
+      register: nushell_posh_init
+      changed_when: false
+
+    - name: Write Nushell prompt initialization
+      ansible.builtin.copy:
+        # Generate a fresh ID per shell, rather than saving the installer's
+        # random session ID and rewriting this file on every deployment.
+        content: "{{ nushell_posh_init.stdout | regex_replace('(?m)^[$]env[.]POSH_SESSION_ID = .*$', '$env.POSH_SESSION_ID = (random uuid)') }}\n"
+        dest: "{{ ansible_env.HOME }}/.oh-my-posh.nu"
+        mode: '0644'
+
+- name: Check for Starship prompt
+  ansible.builtin.command: which starship
+  environment:
+    PATH: "{{ ansible_env.HOME }}/.local/bin:{{ ansible_env.PATH | default('/usr/local/bin:/usr/bin:/bin') }}"
+  register: nushell_starship
+  failed_when: false
+  changed_when: false
+
+
+- name: Generate Starship initialization for Nushell
+  ansible.builtin.command:
+    argv:
+      - "{{ nushell_starship.stdout }}"
+      - init
+      - nu
+  register: nushell_starship_init
+  changed_when: false
+  when: nushell_prompt == 'starship' and nushell_starship.rc == 0
+
+- name: Write Starship initialization
+  ansible.builtin.copy:
+    content: "{{ nushell_starship_init.stdout }}\n"
+    dest: "{{ ansible_env.HOME }}/.config/nushell/starship.nu"
+    mode: '0644'
+  when: nushell_prompt == 'starship' and nushell_starship.rc == 0
+
+- name: Activate Starship as the default Nushell prompt
+  ansible.builtin.blockinfile:
+    path: "{{ ansible_env.HOME }}/.config/nushell/config.nu"
+    create: true
+    mode: '0644'
+    marker: "# {mark} ANSIBLE MANAGED BLOCK - starship"
+    block: |
+      source ~/.config/nushell/starship.nu
+    state: "{{ 'present' if nushell_prompt == 'starship' and nushell_starship.rc == 0 else 'absent' }}"
+
+- name: Activate Oh My Posh only when explicitly selected
+  ansible.builtin.blockinfile:
+    path: "{{ ansible_env.HOME }}/.config/nushell/config.nu"
+    create: true
+    mode: '0644'
+    marker: "# {mark} ANSIBLE MANAGED BLOCK - oh-my-posh"
+    block: |
+      source ~/.oh-my-posh.nu
+    state: "{{ 'present' if nushell_prompt == 'oh-my-posh' and nushell_posh_binary.stat.exists else 'absent' }}"

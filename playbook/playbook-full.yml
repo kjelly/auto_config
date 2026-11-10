@@ -4,19 +4,17 @@
   remote_user: "{{ ansible_user }}"
   hosts: "{{ group }}"
   vars:
+      developer_packages_optional_tools: [sbt, vifm]
       programming: true
       group: localhost
   roles:
       - activator
       - bash
-      - common-packages
       - desktop-packages
       - developer-packages
       - i3
       - mybin
-      - sbt
       - sdcv
       - vim
-      - xbindkeys
       - zsh
       - fish

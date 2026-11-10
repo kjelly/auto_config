@@ -7,3 +7,6 @@
 - name: Configure broot
   ansible.builtin.import_tasks: config-broot.yml
 
+
+- name: Configure optional developer tools
+  ansible.builtin.import_tasks: config-optional.yml

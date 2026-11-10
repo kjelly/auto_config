@@ -1,10 +1,10 @@
 ---
 
 - name: create ~/.xprofile
-  file: path="{{ HOME_PATH}}/.xprofile" state=touch
+  file: path="{{ HOME_PATH}}/.xprofile" state=touch access_time=preserve modification_time=preserve
 
 - name: add touchegg to xprofile
   lineinfile: line="touchegg&" dest="{{ HOME_PATH}}/.xprofile"
 
-- name: map caps_lock to ctrl
-  lineinfile: line="setxkbmap -layout us -option ctrl:nocaps" dest="{{ HOME_PATH}}/.xprofile"
+- name: Configure keyboard and desktop key bindings
+  ansible.builtin.import_tasks: config-keybindings.yml

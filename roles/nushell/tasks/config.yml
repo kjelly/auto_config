@@ -84,33 +84,8 @@
     - clipboard.nu
     - pueue.nu
 
-- name: Check if starship exists
-  shell: which starship
-  register: starship_result
-  ignore_errors: true
-
-- name: Render config if starship exists
-  blockinfile:
-    path: ~/.config/nushell/config.nu
-    marker: "# {mark} ANSIBLE MANAGED BLOCK - starship"
-    block: |
-      def create_left_prompt [] {
-          starship prompt --cmd-duration $env.CMD_DURATION_MS $'--status=($env.LAST_EXIT_CODE)'
-      }
-  when: starship_result.rc == 0
-
-- name: Check if file exists
-  stat:
-    path: ~/.oh-my-posh.nu
-  register: file_status
-
-- name: Update config.nu
-  blockinfile:
-    path: ~/.config/nushell/config.nu
-    marker: "# {mark} ANSIBLE MANAGED BLOCK - oh-my-posh"
-    block: |
-      source ~/.oh-my-posh.nu
-  when: file_status.stat.exists and starship_result.rc > 0
+- name: Configure shared developer tools and prompt
+  ansible.builtin.import_tasks: config-developer-tools.yml
 
 - name: Check if nu_scripts exists
   stat:

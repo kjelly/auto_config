@@ -1,0 +1,11 @@
+---
+- name: Install X11 key binding dependencies
+  ansible.builtin.apt:
+    name:
+      - xbindkeys
+      - xvkbd
+      - python3-psutil
+      - x11-utils
+      - x11-xserver-utils
+    state: present
+  become: true

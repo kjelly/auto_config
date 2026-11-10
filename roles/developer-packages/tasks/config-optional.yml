@@ -1,0 +1,38 @@
+---
+- name: Create optional tool configuration directories
+  ansible.builtin.file:
+    path: "{{ ansible_env.HOME }}/{{ item.path }}"
+    state: directory
+    mode: '0755'
+  loop:
+    - {tool: micro, path: .config/micro}
+    - {tool: vifm, path: .vifm}
+  when: item.tool in developer_packages_optional_tools
+
+- name: Configure micro key bindings
+  ansible.builtin.copy:
+    src: micro/bindings.json
+    dest: "{{ ansible_env.HOME }}/.config/micro/bindings.json"
+    mode: '0644'
+  when: "'micro' in developer_packages_optional_tools"
+
+- name: Configure vifm
+  when: "'vifm' in developer_packages_optional_tools"
+  block:
+    - name: Install vifm colors
+      ansible.builtin.git:
+        repo: https://github.com/vifm/vifm-colors
+        dest: "{{ ansible_env.HOME }}/.vifm/colors"
+        update: false
+
+    - name: Copy vifm configuration
+      ansible.builtin.copy:
+        src: vifm/vifmrc
+        dest: "{{ ansible_env.HOME }}/.vifm/vifmrc"
+        mode: '0644'
+
+    - name: Copy vifm Python 3 helper
+      ansible.builtin.copy:
+        src: vifm/editit.py
+        dest: "{{ ansible_env.HOME }}/.vifm/editit.py"
+        mode: '0755'

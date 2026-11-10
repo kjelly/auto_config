@@ -1,0 +1,67 @@
+---
+- name: Install distribution CLI packages
+  ansible.builtin.package:
+    name:
+      - zoxide
+      - bat
+    state: present
+  become: true
+
+- name: Install default Starship prompt
+  ansible.builtin.import_tasks: install-starship.yml
+
+- name: Install shared fd command
+  ansible.builtin.import_tasks: install-fd.yml
+
+- name: Provide the bat command on Debian family distributions
+  ansible.builtin.file:
+    src: /usr/bin/batcat
+    dest: "{{ ansible_env.HOME }}/.local/bin/bat"
+    state: link
+  when: ansible_os_family == 'Debian'
+
+- name: Check installed carapace version
+  ansible.builtin.command: "{{ ansible_env.HOME }}/.local/bin/carapace --version"
+  register: carapace_installed
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Install carapace
+  when: not ansible_check_mode and (carapace_installed.rc != 0 or (carapace_installed.stdout.split() | last | default('')) != carapace_version)
+  block:
+    - name: Create carapace download directory
+      ansible.builtin.tempfile:
+        state: directory
+        path: /tmp
+        prefix: codex-task.
+      register: carapace_download_dir
+
+    - name: Download verified carapace archive
+      ansible.builtin.get_url:
+        url: "{{ carapace_download_url }}"
+        checksum: "{{ carapace_checksums[developer_binary_arch] }}"
+        dest: "{{ carapace_download_dir.path }}/carapace.tar.gz"
+        mode: '0600'
+
+    - name: Install carapace executable
+      ansible.builtin.unarchive:
+        src: "{{ carapace_download_dir.path }}/carapace.tar.gz"
+        dest: "{{ ansible_env.HOME }}/.local/bin"
+        remote_src: true
+        include:
+          - carapace
+        mode: '0755'
+  always:
+    - name: Remove carapace download directory
+      ansible.builtin.file:
+        path: "{{ carapace_download_dir.path }}"
+        state: absent
+      when: carapace_download_dir.path is defined
+
+- name: Install verified Oh My Posh executable
+  ansible.builtin.get_url:
+    url: "{{ oh_my_posh_download_url }}"
+    checksum: "{{ oh_my_posh_checksums[developer_binary_arch] }}"
+    dest: "{{ ansible_env.HOME }}/.local/bin/oh-my-posh"
+    mode: '0755'

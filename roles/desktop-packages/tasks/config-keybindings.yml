@@ -1,0 +1,49 @@
+---
+- name: Check existing system keyboard configuration
+  ansible.builtin.stat:
+    path: "{{ desktop_keyboard_config_path }}"
+  register: desktop_keyboard_stat
+
+- name: Read existing system keyboard configuration
+  ansible.builtin.slurp:
+    src: "{{ desktop_keyboard_config_path }}"
+  register: desktop_keyboard_existing
+  when: desktop_keyboard_stat.stat.exists
+
+- name: Preserve non-Caps XKB options
+  ansible.builtin.set_fact:
+    desktop_existing_xkb: >-
+      {{ ((desktop_keyboard_existing.content | default('') | b64decode | regex_findall('(?m)^XKBOPTIONS="([^"]*)"$') | first | default('')).split(',')) | reject('equalto', '') | reject('match', '^(caps:|ctrl:nocaps$)') | list }}
+
+- name: Configure Caps mapping in one place
+  ansible.builtin.lineinfile:
+    path: "{{ desktop_keyboard_config_path }}"
+    create: true
+    mode: '0644'
+    regexp: '^XKBOPTIONS='
+    line: 'XKBOPTIONS="{{ (desktop_existing_xkb + [desktop_caps_option]) | join(",") }}"'
+  become: true
+
+- name: Remove conflicting per-user Caps mapping
+  ansible.builtin.lineinfile:
+    path: "{{ ansible_env.HOME }}/.xprofile"
+    regexp: '^setxkbmap.*(ctrl:nocaps|caps:)'
+    state: absent
+
+- name: Deploy desktop key bindings
+  ansible.builtin.template:
+    src: xbindkeysrc.j2
+    dest: "{{ ansible_env.HOME }}/.xbindkeysrc"
+    mode: '0644'
+
+- name: Deploy modifier configuration without a second Caps mapping
+  ansible.builtin.copy:
+    src: Xmodmap
+    dest: "{{ ansible_env.HOME }}/.Xmodmap"
+    mode: '0644'
+
+- name: Deploy Python 3 key helper
+  ansible.builtin.copy:
+    src: send_key.py
+    dest: "{{ ansible_env.HOME }}/send_key.py"
+    mode: '0755'

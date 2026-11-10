@@ -40,3 +40,6 @@
     insertafter: "bind \\\\ct fzf-file-widget\n"
     line: "  bind \\et fzf-file-widget"
   ignore_errors: true
+
+- name: Configure shared developer tools
+  ansible.builtin.import_tasks: config-developer-tools.yml

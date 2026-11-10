@@ -1,0 +1,53 @@
+---
+- name: Install Java for sbt
+  ansible.builtin.package:
+    name: "{{ 'default-jdk-headless' if ansible_os_family == 'Debian' else 'java-21-openjdk-headless' }}"
+    state: present
+  become: true
+
+- name: Read installed sbt version marker
+  ansible.builtin.command: "cat {{ ansible_env.HOME }}/sbt/.auto_config_version"
+  register: sbt_installed
+  failed_when: false
+  changed_when: false
+  check_mode: false
+
+- name: Install sbt distribution
+  when: not ansible_check_mode and (sbt_installed.rc != 0 or sbt_installed.stdout != sbt_version)
+  block:
+    - name: Create sbt download directory
+      ansible.builtin.tempfile:
+        state: directory
+        path: /tmp
+        prefix: codex-task.
+      register: sbt_download_dir
+
+    - name: Download verified sbt archive
+      ansible.builtin.get_url:
+        url: "{{ sbt_url }}"
+        checksum: "{{ sbt_checksum }}"
+        dest: "{{ sbt_download_dir.path }}/sbt.tgz"
+        mode: '0600'
+
+    - name: Extract sbt distribution
+      ansible.builtin.unarchive:
+        src: "{{ sbt_download_dir.path }}/sbt.tgz"
+        dest: "{{ ansible_env.HOME }}"
+        remote_src: true
+    - name: Record installed sbt version
+      ansible.builtin.copy:
+        content: "{{ sbt_version }}\n"
+        dest: "{{ ansible_env.HOME }}/sbt/.auto_config_version"
+        mode: '0644'
+  always:
+    - name: Remove sbt download directory
+      ansible.builtin.file:
+        path: "{{ sbt_download_dir.path }}"
+        state: absent
+      when: sbt_download_dir.path is defined
+
+- name: Link sbt command
+  ansible.builtin.file:
+    src: "{{ ansible_env.HOME }}/sbt/bin/sbt"
+    dest: "{{ ansible_env.HOME }}/.local/bin/sbt"
+    state: link

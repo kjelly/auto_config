@@ -89,17 +89,15 @@
 - name: Copy rg
   ansible.builtin.shell: cp /tmp/ripgrep-*/rg ~/.config/nvim/bin
 
-- name: Download fd.tar.gz
-  ansible.builtin.get_url:
-    url: "{{ fd_download_url }}"
-    dest: /tmp/fd.tar.gz
-    mode: '0640'
 
-- name: Unarchive fd.tar.gz
-  ansible.builtin.unarchive:
-    src: "/tmp/fd.tar.gz"
-    dest: /tmp
-    remote_src: true
+- name: Install shared fd command
+  ansible.builtin.import_role:
+    name: developer-packages
+    tasks_from: install-fd
 
-- name: Copy fd
-  shell: cp /tmp/fd-*/fd ~/.config/nvim/bin
+- name: Link shared fd into Neovim bin directory
+  ansible.builtin.file:
+    src: "{{ ansible_env.HOME }}/.local/bin/fd"
+    dest: "{{ ansible_env.HOME }}/.config/nvim/bin/fd"
+    state: link
+    force: true
