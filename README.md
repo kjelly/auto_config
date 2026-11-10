@@ -37,12 +37,19 @@ Optional tools are selected in playbook variables (none are enabled by default):
 ```yaml
 vars:
   developer_packages_optional_tools: [sbt, micro, vifm]
-  developer_packages_install_legacy_runtimes: false
+  developer_packages_install_flutter: false
 ```
 
-The full playbook keeps sbt and vifm enabled. `developer_packages_install_legacy_runtimes`
-defaults to `true` to preserve the existing Node.js, Go, and Flutter bundle installs;
-set it to `false` when deploying only the consolidated developer tools.
+The full playbook keeps sbt and vifm enabled. `developer_packages_install_flutter`
+defaults to `true`; the old `developer_packages_install_legacy_runtimes` flag is
+accepted as a fallback for Flutter only.
+
+Node.js and Go are not installed by this repository. mise is available for
+project-local tools: maintain a project's `mise.toml`, then use `mise install`
+and `mise exec -- <command>` inside that project. No global Node/Go version
+configuration is created. Bash, Zsh, Fish, and Nushell activate mise for project
+switching, preserving GOPATH, GOBIN, and existing cache locations. Fish uses
+Starship for its prompt and does not compile Go helpers.
 
 `desktop-packages` owns xbindkeys, Xmodmap, and the Python 3 key helper. Configure
 `desktop_caps_option` (default `ctrl:nocaps`) to select the Caps mapping. The

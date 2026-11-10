@@ -1,0 +1,13 @@
+---
+- name: Download flutter
+  ansible.builtin.get_url:
+      url: "{{ flutter_download_url }}"
+      dest: "~/flutter.tar.xz"
+      mode: "0644"
+
+- name: Unarchive flutter
+  ansible.builtin.unarchive:
+      src: "~/flutter.tar.xz"
+      dest: "~"
+      remote_src: true
+      mode: "0755"

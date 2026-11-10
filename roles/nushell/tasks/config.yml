@@ -97,3 +97,6 @@
     path: ~/.config/custom.nu
     state: touch
     mode: u=rw,g=r,o=r
+
+- name: Configure project-only mise activation
+  ansible.builtin.import_tasks: config-mise.yml

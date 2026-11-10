@@ -19,6 +19,6 @@
 - name: Install optional developer tools
   ansible.builtin.import_tasks: install-optional.yml
 
-- name: Install existing language runtime bundles
-  ansible.builtin.import_tasks: install-runtimes.yml
-  when: developer_packages_install_legacy_runtimes | bool
+- name: Install Flutter bundle
+  ansible.builtin.import_tasks: install-flutter.yml
+  when: developer_packages_install_flutter | bool

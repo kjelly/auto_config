@@ -1,3 +1,3 @@
 ---
 developer_packages_optional_tools: []
-developer_packages_install_legacy_runtimes: true
+developer_packages_install_flutter: "{{ developer_packages_install_legacy_runtimes | default(true) }}"

@@ -12,9 +12,16 @@ alias dec "openssl enc -d -aes-256-cbc -a -salt -pass file:$HOME/.ssh/passwd.txt
 alias nsenter-fzf="nsenter -t (ps aux|fzf|choose 1)"
 
 set fish_color_search_match --background=blue
-set -gx GOROOT "$HOME/go"
-set -gx GOPATH "$HOME/gohome"
-set -gx GOBIN $GOPATH/bin
+if not set -q GOPATH
+  set -gx GOPATH "$HOME/gohome"
+end
+if not set -q GOBIN
+  if set -q GOPATH[1]; and test -n "$GOPATH[1]"
+    set -gx GOBIN "$GOPATH[1]/bin"
+  else
+    set -gx GOBIN "$HOME/go/bin"
+  end
+end
 set -gx EDITOR nvim
 set -gx CDPATH . ~ ~/nfs/
 set -gx __fish_git_prompt_showdirtystate 1
@@ -65,4 +72,12 @@ if test -n "$IN_VIM"
   alias gl="git log --reverse -20"
 else
   alias gl="git log"
+end
+
+if test -x "$HOME/.local/bin/mise"
+  "$HOME/.local/bin/mise" hook-env --shell fish | source
+end
+
+if status is-interactive; and type -q starship
+  starship init fish | source
 end

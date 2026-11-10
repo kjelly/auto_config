@@ -56,3 +56,19 @@
   loop:
     - .bashrc
     - .zshrc
+
+- name: Remove hardcoded Go root from existing Bash configuration
+  ansible.builtin.lineinfile:
+    path: "{{ ansible_env.HOME }}/.bashrc"
+    line: export GOROOT=$HOME/go
+    state: absent
+
+- name: Remove hardcoded Go root from existing Fish configuration
+  ansible.builtin.lineinfile:
+    path: "{{ ansible_env.HOME }}/.config/fish/config.fish"
+    line: set -gx GOROOT "$HOME/go"
+    state: absent
+  when: developer_fish_config.stat.exists
+
+- name: Configure project-only mise shell activation
+  ansible.builtin.import_tasks: config-mise.yml

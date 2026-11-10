@@ -1,0 +1,49 @@
+---
+- name: Check project version manager
+  ansible.builtin.stat:
+    path: "{{ ansible_env.HOME }}/.local/bin/mise"
+  register: nushell_mise_binary
+
+- name: Configure project-only mise activation for Nushell
+  when: nushell_mise_binary.stat.exists
+  block:
+    - name: Create Nushell activation directory
+      ansible.builtin.file:
+        path: "{{ ansible_env.HOME }}/.config/nushell"
+        state: directory
+        mode: '0755'
+
+    - name: Generate mise Nushell module
+      ansible.builtin.command:
+        argv:
+          - "{{ ansible_env.HOME }}/.local/bin/mise"
+          - activate
+          - nu
+      register: nushell_mise_activation
+      changed_when: false
+
+    - name: Check generated activation PATH handling
+      ansible.builtin.assert:
+        that:
+          - "'$env.__MISE_ORIG_PATH = ' in nushell_mise_activation.stdout"
+          - "nushell_mise_activation.stdout is search('(?m)^[$]env[.]PATH = [(]r#')"
+
+    - name: Save mise module with runtime PATH preservation
+      ansible.builtin.copy:
+        content: |
+          {{ nushell_mise_activation.stdout
+             | regex_replace('export-env [{]\n', 'export-env {\n  $env.MISE_GO_SET_GOBIN = ($env.MISE_GO_SET_GOBIN? | default "false")\n')
+             | regex_replace('(?m)^  [$]env[.]__MISE_ORIG_PATH = .*$', '  $env.__MISE_ORIG_PATH = ($env.PATH | str join (char esep))')
+             | regex_replace('(?m)^[$]env[.]PATH = [(]r#.*$', '$env.PATH = ($env.PATH | prepend ($env.MISE_DATA_DIR? | default ($env.HOME | path join ".local" "share" "mise") | path join "shims") | uniq)') }}
+        dest: "{{ ansible_env.HOME }}/.config/nushell/mise.nu"
+        mode: '0644'
+
+- name: Load mise for project-local tool selection
+  ansible.builtin.blockinfile:
+    path: "{{ ansible_env.HOME }}/.config/nushell/config.nu"
+    create: true
+    mode: '0644'
+    marker: '# {mark} ANSIBLE MANAGED MISE'
+    block: |
+      use ~/.config/nushell/mise.nu
+    state: "{{ 'present' if nushell_mise_binary.stat.exists else 'absent' }}"

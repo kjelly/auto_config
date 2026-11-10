@@ -11,3 +11,10 @@ if test -x "$HOME/.local/bin/asdf"
         set -gx PATH "$asdf_shims" $PATH
     end
 end
+
+if test -x "$HOME/.local/bin/mise"
+    if not set -q MISE_GO_SET_GOBIN
+        set -gx MISE_GO_SET_GOBIN false
+    end
+    "$HOME/.local/bin/mise" activate fish | source
+end

@@ -1,0 +1,12 @@
+if [ -x "$HOME/.local/bin/mise" ]; then
+  export MISE_GO_SET_GOBIN="${MISE_GO_SET_GOBIN:-false}"
+  case $- in
+    *i*) eval "$("$HOME/.local/bin/mise" activate {{ item }})" ;;
+    *)
+      case ":$PATH:" in
+        *":${MISE_DATA_DIR:-$HOME/.local/share/mise}/shims:"*) ;;
+        *) export PATH="${MISE_DATA_DIR:-$HOME/.local/share/mise}/shims:$PATH" ;;
+      esac
+      ;;
+  esac
+fi

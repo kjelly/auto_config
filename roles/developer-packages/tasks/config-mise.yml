@@ -1,0 +1,29 @@
+---
+- name: Create mise shell activation directory
+  ansible.builtin.file:
+    path: "{{ ansible_env.HOME }}/.config/mise"
+    state: directory
+    mode: '0755'
+
+- name: Write mise activation for Bash and Zsh
+  ansible.builtin.template:
+    src: mise-activate.sh.j2
+    dest: "{{ ansible_env.HOME }}/.config/mise/activate.{{ item }}"
+    mode: '0644'
+  loop:
+    - bash
+    - zsh
+
+- name: Load project-only mise activation in Bash and Zsh
+  ansible.builtin.blockinfile:
+    path: "{{ ansible_env.HOME }}/.{{ item }}rc"
+    create: true
+    mode: '0644'
+    marker: '# {mark} ANSIBLE MANAGED MISE'
+    block: |
+      if [ -f "$HOME/.config/mise/activate.{{ item }}" ]; then
+        . "$HOME/.config/mise/activate.{{ item }}"
+      fi
+  loop:
+    - bash
+    - zsh

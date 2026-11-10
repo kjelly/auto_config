@@ -98,3 +98,7 @@
 - name: install fzf
   shell: ~/.fzf/install --all
 
+- name: Install shared Starship prompt
+  ansible.builtin.import_role:
+    name: developer-packages
+    tasks_from: install-starship

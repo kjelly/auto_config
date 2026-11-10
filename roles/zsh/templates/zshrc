@@ -124,3 +124,9 @@ vim (){
     vim $@
   fi
 }
+
+# BEGIN ANSIBLE MANAGED MISE
+if [ -f "$HOME/.config/mise/activate.zsh" ]; then
+  . "$HOME/.config/mise/activate.zsh"
+fi
+# END ANSIBLE MANAGED MISE
