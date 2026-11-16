@@ -1,0 +1,24 @@
+---
+- name: Locate existing Starship configuration
+  ansible.builtin.stat:
+    path: "{{ starship_config_path }}"
+  vars:
+    starship_config_path: "{{ ansible_env.STARSHIP_CONFIG | default((ansible_env.XDG_CONFIG_HOME | default(ansible_env.HOME ~ '/.config', true)) ~ '/starship.toml', true) }}"
+  register: starship_config_file
+
+- name: Read existing Starship configuration
+  ansible.builtin.slurp:
+    src: "{{ starship_config_file.stat.path }}"
+  register: starship_config_contents
+  when: starship_config_file.stat.exists
+
+- name: Restore missing Azure section in legacy Starship configuration
+  ansible.builtin.lineinfile:
+    path: "{{ starship_config_file.stat.path }}"
+    insertbefore: BOF
+    line: '[azure]'
+  vars:
+    starship_legacy_azure_header: "symbol = '☁️ az '\ndisabled = true\n"
+  when:
+    - starship_config_file.stat.exists
+    - (starship_config_contents.content | b64decode).startswith(starship_legacy_azure_header)

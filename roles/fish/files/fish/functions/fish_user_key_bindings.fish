@@ -45,7 +45,27 @@ end
 
 function fish_user_key_bindings
     fish_vi_key_bindings
-    fzf_key_bindings
+    if not command -q fzf; and test -x "$HOME/.fzf/bin/fzf"
+        set -gx PATH "$HOME/.fzf/bin" $PATH
+    end
+    if command -q fzf
+        if not type -q fzf_key_bindings
+            # Current fzf embeds its integration; older installs keep a script.
+            set --local fzf_integration (command fzf --fish 2>/dev/null)
+            if test $status -eq 0
+                printf '%s\n' $fzf_integration | source
+            else if test -r "$HOME/.fzf/shell/key-bindings.fish"
+                source "$HOME/.fzf/shell/key-bindings.fish"
+            end
+        end
+        if type -q fzf_key_bindings
+            fzf_key_bindings
+            if functions -q fzf-file-widget
+                bind \et fzf-file-widget
+                bind -M insert \et fzf-file-widget
+            end
+        end
+    end
     bind -M insert jk "if commandline -P; commandline -f cancel; else; set fish_bind_mode default; commandline -f backward-char force-repaint; end"
     bind -M insert \ef "forward-word"
     bind -M insert \eb "backward-word"

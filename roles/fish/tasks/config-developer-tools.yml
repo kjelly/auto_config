@@ -25,3 +25,8 @@
     - zoxide init fish | source
     - carapace _carapace | source
   when: fish_developer_config.stat.exists
+
+- name: Repair legacy shared Starship configuration
+  ansible.builtin.import_role:
+    name: developer-packages
+    tasks_from: config-starship
