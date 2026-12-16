@@ -1,0 +1,13 @@
+---
+- name: Create user Zsh plugin directory
+  ansible.builtin.file:
+    path: "{{ ansible_env.XDG_DATA_HOME | default(ansible_env.HOME ~ '/.local/share', true) }}/zsh/plugins"
+    state: directory
+    mode: '0755'
+
+- name: Install pinned fzf-tab plugin
+  ansible.builtin.git:
+    repo: "{{ zsh_fzf_tab_repository }}"
+    version: "{{ zsh_fzf_tab_revision }}"
+    dest: "{{ ansible_env.XDG_DATA_HOME | default(ansible_env.HOME ~ '/.local/share', true) }}/zsh/plugins/fzf-tab"
+    recursive: true

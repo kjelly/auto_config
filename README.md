@@ -90,7 +90,7 @@ nu -c (http get https://raw.githubusercontent.com/kjelly/auto_config/master/scri
 `developer-packages` owns build/Python dependencies and the shared CLI tools
 Starship, zoxide, carapace, bat, fd, and Oh My Posh. Python development dependencies and
 virtualenvwrapper use distribution packages rather than system-wide pip installs.
-Fish and Nushell roles own their shell initialization. Nushell defaults to
+Fish, Zsh, and Nushell roles own their shell initialization. Nushell defaults to
 Starship; select `nushell_prompt: oh-my-posh` explicitly to use Oh My Posh.
 Missing Starship does not implicitly activate Oh My Posh.
 
@@ -117,6 +117,46 @@ Starship for its prompt and does not compile Go helpers.
 `desktop_caps_option` (default `ctrl:nocaps`) to select the Caps mapping. The
 persistent keyboard setting preserves other XKB options and applies on the next
 session; deployment does not change the current display's keymap.
+
+## Zsh interaction
+
+Zsh uses Starship, zoxide (`z`/`zi`), carapace, fzf and direnv when available.
+Oh My Zsh supplies Git/Docker helpers; autosuggestions and highlighting load after
+custom widgets. Without Oh My Zsh, native completion remains available.
+`Ctrl-R` searches history, `Ctrl-T` selects files and `Alt-C` selects directories
+through fzf. `Ctrl-P`/`Ctrl-N` search history by prefix; `Alt-O`/`Alt-Q` (also
+`Ctrl-O`) select a workspace using `workspace -p`. Editing defaults to Emacs keys.
+History saves immediately while navigation stays local to each terminal.
+
+Run `./nrun.py -r zsh -a config` to update configuration without installing tools.
+Managed settings live in `~/.config/zsh/auto_config.zsh`; the loader preserves
+content outside its block in `~/.zshrc`. Put personal overrides in
+`~/.local_zshrc`, loaded after the shared settings. Restart Zsh after deployment.
+For installations using the historical full-file template, back up `.zshrc` and
+remove its old managed initialization while retaining personal additions, to
+avoid loading Oh My Zsh, fzf or mise twice.
+
+The install/deploy action also installs a pinned fzf-tab plugin. When fzf and
+the plugin are available, Tab opens a searchable completion menu (including
+carapace completions); completing `cd` previews directory contents. Config-only
+runs do not download plugins and keep native completion if fzf-tab is missing.
+`Ctrl-X Ctrl-E` opens the current command in `$VISUAL`/`$EDITOR` (Neovim by
+default), then returns it to the prompt for review and execution.
+
+`zmv` is autoloaded for batch renaming. Preview before applying:
+
+```zsh
+zmv -n '(*).jpeg' '$1.jpg' # preview
+zmv '(*).jpeg' '$1.jpg'    # rename
+```
+
+Native glob qualifiers work without another plugin. These examples assume
+matching files exist; Zsh reports an error for an unmatched pattern:
+
+```zsh
+print -rl -- **/*.log(.m-7) # regular log files modified less than seven days ago
+ls -lhS -- *(.OL[1,10])    # ten largest regular files in the current directory
+```
 
 ## Repository utilities
 

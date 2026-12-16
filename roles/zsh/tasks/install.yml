@@ -41,4 +41,7 @@
        dest="~/.oh-my-zsh/custom/plugins/zsh-syntax-highlighting"
        depth=1
 
+- name: Install fuzzy Tab completion
+  ansible.builtin.import_tasks: install-fzf-tab.yml
+
 

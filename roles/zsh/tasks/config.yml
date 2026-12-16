@@ -1,3 +1,25 @@
 ---
+- name: Create managed Zsh configuration directory
+  ansible.builtin.file:
+    path: "{{ ansible_env.HOME }}/.config/zsh"
+    state: directory
+    mode: '0755'
 
-- template: src=zshrc dest=~/.zshrc mode=0644
+- name: Write shared interactive Zsh settings
+  ansible.builtin.template:
+    src: zshrc
+    dest: "{{ ansible_env.HOME }}/.config/zsh/auto_config.zsh"
+    mode: '0644'
+    validate: /usr/bin/zsh -n %s
+
+- name: Load managed settings while preserving personal startup configuration
+  ansible.builtin.blockinfile:
+    path: "{{ ansible_env.HOME }}/.zshrc"
+    create: true
+    mode: '0644'
+    backup: true
+    marker: '# {mark} ANSIBLE MANAGED ZSH'
+    block: |
+      if [[ -r "$HOME/.config/zsh/auto_config.zsh" ]]; then
+        source "$HOME/.config/zsh/auto_config.zsh"
+      fi

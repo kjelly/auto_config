@@ -1,5 +1,7 @@
 ---
 httpd_port: 80
+zsh_fzf_tab_repository: https://github.com/Aloxaf/fzf-tab.git
+zsh_fzf_tab_revision: 24105b15714bfec37989ed5c5b6e60f572253019
 asdf_version: 0.20.2
 asdf_arch: "{{ {'x86_64': 'amd64', 'aarch64': 'arm64'}[ansible_architecture] }}"
 asdf_download_url: "https://github.com/asdf-vm/asdf/releases/download/v{{ asdf_version }}/asdf-v{{ asdf_version }}-linux-{{ asdf_arch }}.tar.gz"
