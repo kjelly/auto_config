@@ -830,6 +830,35 @@ def --wrapped ask-vlm [ prompt, --model="gemma3:27b", ...args ] {
   http post -t application/json $"http://($ip):11434/api/generate" {"model": $model, "prompt": $prompt, "stream": false, "images": ($args | each {|it| base64 $it})} | get response
 }
 
+# Generate a hardened Ed25519 SSH key; refuses to overwrite and always prompts for a passphrase.
+# Extra arguments are appended to ssh-keygen and override defaults, e.g. -t ed25519-sk -O resident.
+def --wrapped sshkey-new [
+  key?: string                 # Private key path (default: ~/.ssh/id_ed25519)
+  --comment (-C): string       # Key comment embedded in the public key
+  --rounds (-a): int = 200     # bcrypt KDF rounds protecting the passphrase
+  ...args: string              # Extra ssh-keygen arguments (-N and -f are rejected)
+] {
+  # --wrapped binds a leading unknown flag to `key`; move it back into args.
+  let args = if ($key | default '' | str starts-with '-') { [$key ...$args] } else { $args }
+  let key = if ($key | default '' | str starts-with '-') { null } else { $key }
+  let blocked = ($args | where {|a| $a =~ '^-(N|f)' })
+  if ($blocked | is-not-empty) {
+    error make { msg: $"refusing ($blocked | str join ' '): pass the path as the first argument and enter the passphrase interactively" }
+  }
+  let key = ($key | default ($env.HOME | path join .ssh id_ed25519) | path expand)
+  let comment = ($comment | default $"(whoami)@(sys host | get hostname)-(date now | format date '%Y%m%d')")
+  if ($key | path exists) or ($"($key).pub" | path exists) {
+    error make { msg: $"($key) already exists; choose another path to avoid overwriting" }
+  }
+  let dir = ($key | path dirname)
+  if not ($dir | path exists) {
+    mkdir $dir
+    chmod 700 $dir
+  }
+  ^ssh-keygen -t ed25519 -a $rounds -C $comment -f $key ...$args
+  chmod 600 $key
+}
+
 # Esc opens the menu menu; selections are staged for review before execution.
 source scripts/gamepad.nu
 
