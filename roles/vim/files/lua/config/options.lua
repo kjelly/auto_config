@@ -53,6 +53,10 @@ local options = {
 for name, value in pairs(options) do
 	vim.opt[name] = value
 end
+if vim.fn.has("nvim-0.13") == 1 then
+	vim.opt.scrolloffpad = 1
+	vim.opt.shortmess:append("u")
+end
 vim.opt.fillchars:append({ fold = " " })
 
 local state = vim.fn.stdpath("state")

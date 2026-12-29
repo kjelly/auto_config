@@ -86,6 +86,38 @@ check("load configured features", function()
 		},
 	})
 end)
+check("native editing keys and reload events", function()
+	assert(vim.g.mapleader == "," and vim.g.maplocalleader == " ")
+	local modern = vim.fn.has("nvim-0.13") == 1
+	local function mapped(key, mode)
+		return vim.fn.maparg(key, mode or "n", false, true)
+	end
+	assert(mapped(",qa").rhs:lower() == ":qa!<cr>")
+	assert(mapped("<C-c>", "x").rhs == '"+y')
+	if modern then
+		for _, key in ipairs({ "Q", "<C-c>", "ZR", "gQ", "zq" }) do
+			assert(vim.tbl_isempty(mapped(key)), key)
+		end
+		assert(vim.tbl_isempty(mapped("Q", "x")))
+		assert(mapped(",qQ").rhs:lower() == "<cmd>qa<cr>")
+		assert(vim.o.scrolloffpad == 1 and vim.o.shortmess:find("u"))
+		local pinned = vim.wo.winpinned
+		vim.cmd("normal ,wp")
+		assert(vim.wo.winpinned ~= pinned)
+		vim.cmd("normal ,wp")
+		assert(vim.wo.winpinned == pinned)
+	else
+		assert(mapped("Q").rhs:lower() == ":qa<cr>")
+		assert(mapped("<C-c>").rhs == ":qa!")
+	end
+	local function events(event)
+		return vim.api.nvim_get_autocmds({ group = "ConfigEvents", event = event })
+	end
+	assert(#events("FocusGained") == 1)
+	for _, event in ipairs({ "CursorHold", "CursorHoldI" }) do
+		assert(#events(event) == (modern and 0 or 1), event)
+	end
+end)
 check("YAML filetypes and settings", function()
 	local yaml = vim.lsp.config.yamlls
 	assert(yaml.settings.yaml.schemas and not yaml.settings.schemas)
