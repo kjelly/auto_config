@@ -224,7 +224,8 @@ class AiMenuTests(unittest.TestCase):
 
     def ai_menu(self):
         self.send(core.ESC)
-        self.choose(17)
+        self.choose(7)  # More.
+        self.choose(10)
         self.assertIn('AI 助手（Ollama）'.encode(), self.output[-7000:])
 
     def test_generate_from_main_menu_stages_only_after_review_and_supports_undo(self):
@@ -240,7 +241,8 @@ class AiMenuTests(unittest.TestCase):
         self.assertEqual(self.state()['buffer'], command)
         self.assertFalse(marker.exists())
         self.send(core.ESC)
-        self.choose(16)  # Management.
+        self.choose(7)  # More.
+        self.choose(9)  # Management.
         self.choose(3)  # Undo.
         self.assertEqual(self.state()['buffer'], '找出最近七天的大檔案')
 

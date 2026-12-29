@@ -207,10 +207,15 @@ class ControllerTests(unittest.TestCase):
             if action in list(management)[4:] and not stay_open:
                 output += self.close_editor()
             return output
+        more = {"directories": 0, "edit": 1, "bash": 2, "insert_paths": 3, "templates": 4,
+                "clipboard": 5, "history_programs": 6, "drafts": 7, "tasks": 8, "manage": 9,
+                "ai": 10}
+        if action in more:
+            # The less frequent tools sit one level down, under the last main row.
+            self.send(ESC)
+            return self.choose(7) + self.choose(more[action])
         index = {"favorites": 0, "history_here": 1, "snippets": 2, "project": 3,
-                 "files": 4, "git": 5, "tmux": 6, "directories": 7,
-                 "edit": 8, "bash": 9, "insert_paths": 10, "templates": 11, "clipboard": 12,
-                 "history_programs": 13, "drafts": 14, "tasks": 15, "manage": 16}[action]
+                 "files": 4, "git": 5, "tmux": 6}[action]
         self.send(ESC)
         return self.choose(index)
 
@@ -304,6 +309,8 @@ class ControllerTests(unittest.TestCase):
 
     def test_main_home_end_reach_ai_and_favorites(self):
         self.send(ESC)
+        self.send(END)
+        self.choose()  # More.
         self.send(END)
         self.choose()
         self.assertIn('語意搜尋歷史指令'.encode(), self.output)
@@ -754,9 +761,10 @@ class ControllerTests(unittest.TestCase):
     def test_clear_with_tab_navigation_and_restore(self):
         self.send('print "keep this"')
         self.send(ESC)
-        for _ in range(16):
-            self.send(TAB, 0.03)
-        self.send(ENTER)
+        for index in (7, 9):  # More, then management.
+            for _ in range(index):
+                self.send(TAB, 0.03)
+            self.send(ENTER, 0.35)
         self.send(TAB * 2)
         self.send(ENTER)
         self.assertEqual(self.state()["buffer"], "")
