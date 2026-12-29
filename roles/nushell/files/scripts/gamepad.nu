@@ -94,7 +94,8 @@ def "menu pick" [items: list<record>, title: string, --browse, --fuzzy, --histor
   } else if $fuzzy {
     'tab:down'
   } else {
-    'tab:down,space:print(enter)+accept,left:page-up,right:page-down'
+    # One thumb drives a plain menu: right goes in, left goes back.
+    'tab:down,space:print(enter)+accept,left:print(backspace)+accept,right:print(enter)+accept'
   })
   let back = (if $fuzzy {
     'backspace:backward-delete-char,backward-eof:print(backspace)+accept'
@@ -116,7 +117,7 @@ def "menu pick" [items: list<record>, title: string, --browse, --fuzzy, --histor
       let header = '"$GAMEPAD_EDIT_NU" -n --no-history "$GAMEPAD_EDIT_WORKER" header "$GAMEPAD_EDIT_STATE"'
       let control = 'if [ -e "$GAMEPAD_EDIT_STATE.close" ]; then printf %s "print(enter)+accept"; else printf %s ignore; fi'
       let operation = $"transform-header\(($apply)\)+transform~($control)~"
-      $"enter:($operation),space:($operation),resize:transform-header\(($header)\)"
+      $"enter:($operation),space:($operation),right:($operation),resize:transform-header\(($header)\)"
     } else { '' })
   ] | where {|binding| $binding != '' } | str join ',')
   let search_options = (if $fuzzy {
@@ -289,8 +290,7 @@ def --env "menu manage-pick" [] {
 def "menu navigation-hint" [--fuzzy, --browse] {
   if not (menu has-fzf) { return '' }
   let endpoints = (if $fuzzy { 'Home/End 搜尋首尾' } else { 'Home/End 首末項' })
-  let pages = (if (not $fuzzy) and (not $browse) { '←→ / PgUp/PgDn 分頁' } else { 'PgUp/PgDn 分頁' })
-  $"($endpoints) · ($pages)(char newline)Shift-Tab 上一項"
+  $"($endpoints) · PgUp/PgDn 分頁(char newline)Shift-Tab 上一項"
 }
 
 # Like Ctrl-O, edit a temporary copy and stage the result for review. nvim's
@@ -429,7 +429,7 @@ def --env "menu run" [initial_action: string] {
   mut root = ''
   loop {
     if $action == main {
-      let title = (if (menu has-fzf) { $"($notice)命令選單：↑↓ / Tab 選擇 · Enter 確認 · Backspace / Esc 關閉(char newline)(menu navigation-hint)" } else { $"($notice)命令選單：" })
+      let title = (if (menu has-fzf) { $"($notice)命令選單：↑↓ / Tab 選擇 · → / Enter 確認 · ← / Backspace / Esc 關閉(char newline)(menu navigation-hint)" } else { $"($notice)命令選單：" })
       let selected = (menu pick (menu actions) $title)
       if $selected.key in [cancel back] { return }
       $action = $selected.item.action
@@ -595,7 +595,7 @@ def --env "menu run" [initial_action: string] {
     } else if $fuzzy {
       $"($context)($notice)輸入文字搜尋 · ↑↓ / Tab 選擇 · Enter 確認 · Backspace 刪字／空白返回 · Esc 關閉"
     } else {
-      $"($context)($notice)↑↓ / Tab 選擇 · Enter 確認 · Backspace 返回上一層 · Esc 關閉"
+      $"($context)($notice)↑↓ / Tab 選擇 · → / Enter 確認 · ← / Backspace 返回上一層 · Esc 關閉"
     })
     let header = $"($title)(char newline)(menu navigation-hint --fuzzy=$fuzzy --browse=($action in [directories files_browser]))"
     let selected = (menu pick $items $header --browse=($action in [directories files_browser]) --fuzzy=$fuzzy --history-controls=$is_history --file-controls=$is_files --query (if $is_history { $history_query } else if $action == files_project { $file_query } else { '' }))
