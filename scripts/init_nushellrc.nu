@@ -52,8 +52,9 @@ def main [ ] {
 
   mkdir ~/.config/nushell/autoload
   if (which mise | is-not-empty) {
-    ^mise activate nu | save -f ~/.config/nushell/autoload/mise.nu
-
+    ^mise activate nu
+    | str replace 'from csv --noheaders --no-infer' 'from csv --noheaders'
+    | save -f ~/.config/nushell/autoload/mise.nu
   }
 
   def download-github-module [ name_list: list, repo: string, --prefix:string=""] {
@@ -72,6 +73,10 @@ def main [ ] {
   }
 
   download-github-module [git docker nvim argx lg] "nushell/nu_scripts" --prefix "modules"
+  # Nushell 0.118 counts ranges upward, even when the end is smaller.
+  let docker = ($script_dir | path join docker mod.nu)
+  let module = (open --raw $docker | str replace 'for i in 2..0 {' 'for i in [2 1 0] {')
+  $module | save -f $docker
   download-github-module ["kubernetes"] "fj0r/kubernetes.nu"
   download-github-module ["argx"] "fj0r/argx.nu"
 

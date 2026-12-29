@@ -13,9 +13,21 @@
         state: directory
         mode: '0755'
 
-    - name: Generate mise Nushell module
+    # An active mise session embeds its undo commands in the generated module.
+    - name: Generate mise Nushell module without inherited session state
       ansible.builtin.command:
         argv:
+          - /usr/bin/env
+          - -u
+          - MISE_SHELL
+          - -u
+          - __MISE_EXE
+          - -u
+          - __MISE_DIFF
+          - -u
+          - __MISE_SESSION
+          - -u
+          - __MISE_ORIG_PATH
           - "{{ ansible_env.HOME }}/.local/bin/mise"
           - activate
           - nu
@@ -32,6 +44,7 @@
       ansible.builtin.copy:
         content: |
           {{ nushell_mise_activation.stdout
+             | replace('from csv --noheaders --no-infer', 'from csv --noheaders')
              | regex_replace('export-env [{]\n', 'export-env {\n  $env.MISE_GO_SET_GOBIN = ($env.MISE_GO_SET_GOBIN? | default "false")\n')
              | regex_replace('(?m)^  [$]env[.]__MISE_ORIG_PATH = .*$', '  $env.__MISE_ORIG_PATH = ($env.PATH | str join (char esep))')
              | regex_replace('(?m)^[$]env[.]PATH = [(]r#.*$', '$env.PATH = ($env.PATH | prepend ($env.MISE_DATA_DIR? | default ($env.HOME | path join ".local" "share" "mise") | path join "shims") | uniq)') }}
