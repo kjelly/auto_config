@@ -207,10 +207,15 @@ class ControllerTests(unittest.TestCase):
             if action in list(management)[4:] and not stay_open:
                 output += self.close_editor()
             return output
+        more = {"directories": 0, "edit": 1, "bash": 2, "insert_paths": 3, "templates": 4,
+                "clipboard": 5, "history_programs": 6, "drafts": 7, "tasks": 8, "manage": 9,
+                "ai": 10}
+        if action in more:
+            # The less frequent tools sit one level down, under the last main row.
+            self.send(ESC)
+            return self.choose(7) + self.choose(more[action])
         index = {"favorites": 0, "history_here": 1, "snippets": 2, "project": 3,
-                 "files": 4, "git": 5, "tmux": 6, "directories": 7,
-                 "edit": 8, "bash": 9, "insert_paths": 10, "templates": 11, "clipboard": 12,
-                 "history_programs": 13, "drafts": 14, "tasks": 15, "manage": 16}[action]
+                 "files": 4, "git": 5, "tmux": 6}[action]
         self.send(ESC)
         return self.choose(index)
 

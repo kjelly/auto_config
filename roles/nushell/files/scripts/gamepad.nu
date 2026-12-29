@@ -556,6 +556,7 @@ def --env "menu run" [initial_action: string] {
       git_files => { menu git-files $root }
       git_branches => { menu git-branches $root }
       tmux => { menu tmux-items }
+      more => { menu more-actions }
     })
     let is_history = ($action in [history_here history_all])
     let is_files = ($action in [files_browser files_project])
@@ -677,6 +678,13 @@ def "menu actions" [] {
     {label: '選檔案，用 nvim 開啟', action: files}
     {label: 'Git 工具', action: git}
     {label: 'tmux 工作區切換', action: tmux}
+    {label: '更多功能…', action: more}
+  ]
+}
+
+# The main menu stays within one screen; the less frequent tools open from here.
+def "menu more-actions" [] {
+  [
     {label: '瀏覽目錄', action: directories}
     {label: '用 nvim 編輯命令列（Ctrl-O）', action: edit}
     {label: '用 Bash 執行目前文字（先預覽，再按 Enter）', action: bash}

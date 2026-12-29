@@ -62,10 +62,14 @@ class RenderTests(unittest.TestCase):
             time.sleep(0.04)
         self.fail(f"Missing {text!r}:\n{self.screen()}")
 
-    def open_menu(self, index):
+    def open_menu(self, index, more=None):
         self.tmux("send-keys", "Escape")
         self.wait_for("命令選單：")
         self.tmux("send-keys", *(["Down"] * index), "Enter")
+        if more is not None:
+            # Row 7 opens the second level; wait for it before moving in it.
+            self.wait_for("瀏覽目錄", absent=("命令選單：",))
+            self.tmux("send-keys", *(["Down"] * more), "Enter")
 
     def assert_no_launcher_residue(self, screen):
         self.assertNotRegex(screen, r"(?m)^\d+: ", screen)
@@ -127,7 +131,7 @@ class RenderTests(unittest.TestCase):
         self.wait_for('TEST>', absent=('檔案：專案搜尋',))
 
     def test_fzf_browser_does_not_leave_launcher_rows(self):
-        self.open_menu(7)
+        self.open_menu(7, more=0)
         screen = self.wait_for("使用此目錄")
         self.assert_no_launcher_residue(screen)
         self.tmux("send-keys", "Escape")
@@ -162,7 +166,7 @@ class RenderTests(unittest.TestCase):
             with self.subTest(width=width):
                 self.tmux('resize-window', '-x', str(width), '-y', '16')
                 self.tmux('send-keys', '-l', 'print alpha beta gamma')
-                self.open_menu(16)
+                self.open_menu(7, more=9)
                 screen = self.wait_for('編輯可連按 Enter')
                 self.assertIn('命令：', screen)
                 self.assertIn('▏', screen)
@@ -199,14 +203,14 @@ class RenderTests(unittest.TestCase):
 
     def test_task_menu_stages_launch_views_output_and_stages_rerun(self):
         self.tmux('send-keys', '-l', 'print TASK_MENU_OUTPUT')
-        self.open_menu(15)
+        self.open_menu(7, more=8)
         self.wait_for('目前指令在獨立 pane 執行')
         self.tmux('send-keys', 'Enter')
         self.wait_for('TEST> menu task-start')
         self.assertEqual(len(self.tmux('list-panes', '-a').splitlines()), 1)
         self.tmux('send-keys', 'Enter')
         self.wait_for('任務已在')
-        self.open_menu(15)
+        self.open_menu(7, more=8)
         deadline = time.monotonic() + 4
         while '已結束' not in self.screen() and time.monotonic() < deadline:
             self.tmux('send-keys', 'End', 'Enter')  # Refresh task status.

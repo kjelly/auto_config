@@ -207,6 +207,52 @@ local function toggle_terminal(ctx)
 	api.nvim_win_set_buf(0, api.nvim_create_buf(true, false))
 end
 
+-- Prefer the config's own wrappers, which pick the main window first; fall
+-- back to the plain picker so the menu also works without them.
+local function picker(global, command)
+	return function()
+		if type(_G[global]) == "function" then
+			_G[global]()
+		else
+			vim.cmd(command)
+		end
+	end
+end
+
+local function jump(keys)
+	return function()
+		vim.cmd.normal({ args = { vim.keycode(keys) }, bang = true })
+	end
+end
+
+local navigation = {
+	{ label = "切換 Buffer", action = picker("FzfBuffer", "FzfLua buffers") },
+	{ label = "開啟檔案", action = picker("FindFileCwd", "FzfLua files") },
+	{ label = "最近開過的檔案", action = picker("", "FzfLua oldfiles") },
+	{ label = "搜尋文字", action = picker("", "FzfLua live_grep") },
+	{
+		label = "跳到定義",
+		action = function()
+			vim.lsp.buf.definition()
+		end,
+	},
+	{ label = "回到上一個位置", action = jump("<C-o>") },
+	-- :normal drops a leading Tab, which is what <C-i> is; the count keeps it.
+	{ label = "前往下一個位置", action = jump("1<C-i>") },
+}
+
+local editing = {
+	{ label = "復原", action = vim.cmd.undo },
+	{ label = "重做", action = vim.cmd.redo },
+	{
+		label = "關閉視窗",
+		action = function()
+			-- An unsaved last window makes this fail; the menu reports the reason.
+			vim.cmd.quit()
+		end,
+	},
+}
+
 function M.open()
 	if active_menu and api.nvim_win_is_valid(active_menu) then
 		api.nvim_set_current_win(active_menu)
@@ -222,6 +268,12 @@ function M.open()
 			copy(ctx.text, ctx.mode, "選取文字")
 		end)
 	end
+	add("開檔與跳轉 …", function()
+		choose(ctx, "開檔與跳轉", navigation)
+	end)
+	add("復原、重做與關閉 …", function()
+		choose(ctx, "復原、重做與關閉", editing)
+	end)
 	add("編輯工作區筆記 (,esn)", function()
 		local mapping = vim.fn.maparg((vim.g.mapleader or "\\") .. "esn", "n", false, true)
 		if type(mapping.callback) ~= "function" then
