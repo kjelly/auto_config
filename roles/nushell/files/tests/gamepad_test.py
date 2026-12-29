@@ -36,6 +36,11 @@ def literal(value):
     return json.dumps(str(value), ensure_ascii=False)
 
 
+# Every picker test imports this module. Without color, fzf marks the current row
+# with reverse video regardless of the caller's terminal and color settings.
+os.environ["NO_COLOR"] = "1"
+
+
 # Plain fzf menus highlight the current label in reverse video. Nu's
 # input list places a colored ">" before it. Follow the selection through
 # scrolling, including rows that weren't visible when the picker opened.
