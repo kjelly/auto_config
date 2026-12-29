@@ -27,7 +27,12 @@ function M.setup()
 			vim.notify("No session saved for this directory")
 		end
 	end, { desc = "Restore session" })
-	vim.api.nvim_create_autocmd({ "FocusGained", "BufEnter", "CursorHold", "CursorHoldI" }, {
+	-- Native autoread watches loaded buffers on 0.13. Keep a focus fallback for remote files.
+	local reload_events = { "FocusGained" }
+	if vim.fn.has("nvim-0.13") == 0 then
+		vim.list_extend(reload_events, { "BufEnter", "CursorHold", "CursorHoldI" })
+	end
+	vim.api.nvim_create_autocmd(reload_events, {
 		group = group,
 		callback = function()
 			if vim.fn.mode() ~= "c" then

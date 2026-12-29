@@ -103,10 +103,15 @@ nnoremap [e  :<c-u>execute 'move -1-'. v:count1<cr>
 nnoremap ]e  :<c-u>execute 'move +'. v:count1<cr>
 
 nnoremap zz za
-nnoremap Q :qa<cr>
-
-" First <c-c> opens cmdline with :qa! pre-filled; second <c-c> cancels (default cmdline behavior)
-nnoremap <c-c> :qa!
+if has('nvim-0.13')
+  " Leave Q and CTRL-C to native multicursor placement and interruption.
+  nnoremap <silent> <leader>qQ <cmd>qa<cr>
+  nnoremap <silent> <leader>wp <cmd>setlocal winpinned! winpinned?<cr>
+else
+  nnoremap Q :qa<cr>
+  " Pre-fill the command line without executing it.
+  nnoremap <c-c> :qa!
+endif
 
 " Since I use hterm in tab, I need another key for <c-w>
 imap <m-bs> <c-w>
