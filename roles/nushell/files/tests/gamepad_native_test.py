@@ -35,13 +35,22 @@ class NativeMenuTests(unittest.TestCase):
         self.send(label)
         self.choose()
 
+    def test_context_history_and_add_wait_for_enter(self):
+        subprocess.run(['git', 'init', '-q', self.cwd], check=True)
+        self.send(core.ESC)
+        core.select_label(self, 'go build')
+        self.assertEqual(self.state()['buffer'], 'go build ./...')
+        self.send(core.ESC)
+        core.select_label(self, '全部加入')
+        self.assertTrue(self.state()['buffer'].endswith('"add" "-A"'))
+        self.assertEqual(subprocess.check_output(['git', '-C', self.cwd, 'ls-files']), b'')
+
     def test_favorite_stages_literal_command_without_executing(self):
         marker = self.base / 'not executed'
         command = f'"中文 $(literal)" | save {core.literal(marker)}'
         self.favorites.write_text('[{label: "← 返回\\n\\e[31m", command: '
                                   + core.literal(command) + '}]')
-        self.send('menu\r', 0.35)
-        self.choose()  # Favorites.
+        core.select_tool(self, self.send('menu\r', 0.35), '收藏命令')
         self.choose()  # The data row, even though its label looks like Back.
         self.assertEqual(self.state()['buffer'], command, self.output[-6000:].decode(errors='replace'))
         self.assertFalse(marker.exists())
@@ -52,7 +61,7 @@ class NativeMenuTests(unittest.TestCase):
         before = self.state()
         self.menu('favorites')
         self.choose(1)  # Explicit Back follows the favorite.
-        self.assertIn('命令選單：'.encode(), self.output[-6000:])
+        self.assertIn('收藏命令'.encode(), self.output[-6000:])
         self.assertNotIn(b'Backspace', self.output[-2500:])
         self.send(core.ESC, 0.35)
         self.assertEqual(self.state(), before)

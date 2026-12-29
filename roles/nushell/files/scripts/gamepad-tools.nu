@@ -117,6 +117,48 @@ def "menu project-files" [root: path] {
   }
 }
 
+# Porcelain v2 quotes newlines in paths. Count the index and worktree
+# columns separately so a partially staged file appears in both diffs.
+def "menu git-actions" [root: path] {
+  let args = [--no-optional-locks -C $root status --porcelain=v2 --branch]
+  let status = (if (which timeout | is-empty) {
+    ^git ...$args | complete
+  } else {
+    ^timeout 0.25s git ...$args | complete
+  })
+  if $status.exit_code != 0 { return [] }
+  let rows = ($status.stdout | lines)
+  let staged = ($rows | where $it =~ '^[12u] [^.]' | length)
+  let modified = ($rows | where $it =~ '^[12u] .[^.]' | length)
+  let untracked = ($rows | any {|row| $row =~ '^\? ' })
+  let tracking = ($rows | parse -r '^# branch\.ab \+(?<ahead>\d+) -(?<behind>\d+)$')
+  mut items = []
+  if $modified > 0 {
+    $items ++= [{label: $"($modified) 個檔案已修改 → 看差異", command: (menu command git [-C $root diff --])}]
+  }
+  if $staged > 0 {
+    $items ++= [{label: $"($staged) 個檔案已暫存 → 看已暫存的差異", command: (menu command git [-C $root diff --cached --])}]
+  }
+  if $modified > 0 or $untracked {
+    $items ++= [{label: '全部加入', command: (menu command git [-C $root add -A])}]
+  }
+  if $modified > 0 or $untracked or $staged > 0 {
+    $items ++= [{label: '全部加入並提交…', action: git_commit_all, root: $root}]
+  }
+  if $staged > 0 {
+    $items ++= [{label: '提交已暫存變更…', action: git_commit, root: $root}]
+  }
+  for branch in $tracking {
+    if $branch.ahead != '0' {
+      $items ++= [{label: $"推送（領先 ($branch.ahead)）", command: (menu command git [-C $root push])}]
+    }
+    if $branch.behind != '0' {
+      $items ++= [{label: $"拉取（落後 ($branch.behind)）", command: (menu command git [-C $root pull --ff-only])}]
+    }
+  }
+  $items | append {label: '切分支…', action: git_branches}
+}
+
 def "menu git-items" [root: path] {
   # Check the repository now, rather than showing commands that will all fail.
   menu checked git [-C $root rev-parse --git-dir] | ignore

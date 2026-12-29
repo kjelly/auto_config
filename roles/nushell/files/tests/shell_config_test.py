@@ -48,7 +48,7 @@ class ShellConfigTests(unittest.TestCase):
 
     def test_auto_theme_follows_terminal_without_width_or_color_queries(self):
         actual = self.nu('def --env "term size" [] { $env.TEST_TERM_QUERIED = true; {columns: 100 rows: 32} }; '
-                         'def --env "term query" [...args] { $env.TEST_TERM_QUERIED = true }; '
+                         'def --env "term query" [--terminator: string, ...args] { $env.TEST_TERM_QUERIED = true }; '
                          '$env.EINK_WIDTH = "100"; update-nushell-theme; '
                          '{mode: $env.NU_THEME_STATE.mode, hints: $env.config.color_config.hints, '
                          'queried: ($env.TEST_TERM_QUERIED? | default false)} | to json')

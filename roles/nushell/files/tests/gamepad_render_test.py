@@ -11,7 +11,7 @@ import tempfile
 import time
 import unittest
 
-from gamepad_test import NU, SOURCE, literal
+from gamepad_test import DOWN, ENTER, NU, SOURCE, literal, select_tool
 
 
 @unittest.skipUnless(os.environ.get("GAMEPAD_TEST_REAL_TMUX") and shutil.which("tmux"),
@@ -62,14 +62,18 @@ class RenderTests(unittest.TestCase):
             time.sleep(0.04)
         self.fail(f"Missing {text!r}:\n{self.screen()}")
 
-    def open_menu(self, index, more=None):
+    @property
+    def output(self):
+        return self.tmux("capture-pane", "-ep").encode()
+
+    def send(self, key, wait):
+        self.tmux("send-keys", {DOWN: "Down", ENTER: "Enter"}[key])
+        time.sleep(wait)
+
+    def open_menu(self, label):
         self.tmux("send-keys", "Escape")
-        self.wait_for("命令選單：")
-        self.tmux("send-keys", *(["Down"] * index), "Enter")
-        if more is not None:
-            # Row 7 opens the second level; wait for it before moving in it.
-            self.wait_for("瀏覽目錄", absent=("命令選單：",))
-            self.tmux("send-keys", *(["Down"] * more), "Enter")
+        screen = self.wait_for("命令選單：")
+        select_tool(self, screen.encode(), label)
 
     def assert_no_launcher_residue(self, screen):
         self.assertNotRegex(screen, r"(?m)^\d+: ", screen)
@@ -82,7 +86,7 @@ class RenderTests(unittest.TestCase):
         self.tmux("send-keys", "-l", "print SAVED_OUTPUT")
         self.tmux("send-keys", "Enter")
         self.wait_for("SAVED_OUTPUT\n")
-        self.open_menu(4)
+        self.open_menu("選檔案，用 nvim")
         screen = self.wait_for("瀏覽目前目錄與子目錄")
         self.assert_no_launcher_residue(screen)
         self.assertIn("SAVED_OUTPUT", screen)
@@ -99,7 +103,7 @@ class RenderTests(unittest.TestCase):
 
     def test_fuzzy_snippet_picker_and_return_to_prompt(self):
         self.tmux("send-keys", "-l", "go test")
-        self.open_menu(2)
+        self.open_menu("依目前指令")
         screen = self.wait_for("-race ./...")
         self.assert_no_launcher_residue(screen)
         self.assertRegex(screen, r"(?m)^ {0,2}輸入文字搜尋 ·", screen)
@@ -110,7 +114,7 @@ class RenderTests(unittest.TestCase):
 
     def test_file_tab_mode_hints_and_query_on_narrow_screen(self):
         self.tmux('resize-window', '-x', '45', '-y', '20')
-        self.open_menu(4)
+        self.open_menu("選檔案，用 nvim")
         self.wait_for('瀏覽目前目錄與子目錄')
         self.tmux('send-keys', 'Enter')
         screen = self.wait_for('檔案：目錄瀏覽')
@@ -131,7 +135,7 @@ class RenderTests(unittest.TestCase):
         self.wait_for('TEST>', absent=('檔案：專案搜尋',))
 
     def test_fzf_browser_does_not_leave_launcher_rows(self):
-        self.open_menu(7, more=0)
+        self.open_menu("瀏覽目錄")
         screen = self.wait_for("使用此目錄")
         self.assert_no_launcher_residue(screen)
         self.tmux("send-keys", "Escape")
@@ -143,7 +147,7 @@ class RenderTests(unittest.TestCase):
         for width in [100, 45]:
             with self.subTest(width=width):
                 self.tmux('resize-window', '-x', str(width), '-y', '24')
-                self.open_menu(4)
+                self.open_menu("選檔案，用 nvim")
                 screen = self.wait_for('Shift-Tab', absent=('命令選單：',))
                 self.assertIn('Home/End 首末項', screen)
                 self.assertIn('→ / Enter 確認', screen)
@@ -152,7 +156,7 @@ class RenderTests(unittest.TestCase):
                 self.tmux('send-keys', 'Escape')
                 self.wait_for('TEST>', absent=('Shift-Tab',))
                 self.tmux('send-keys', '-l', 'go test')
-                self.open_menu(2)
+                self.open_menu("依目前指令")
                 screen = self.wait_for('Shift-Tab', absent=('命令選單：',))
                 self.assertIn('Home/End 搜尋首尾', screen)
                 self.assertIn('PgUp/PgDn 分頁', screen)
@@ -167,7 +171,7 @@ class RenderTests(unittest.TestCase):
             with self.subTest(width=width):
                 self.tmux('resize-window', '-x', str(width), '-y', '16')
                 self.tmux('send-keys', '-l', 'print alpha beta gamma')
-                self.open_menu(7, more=9)
+                self.open_menu("管理收藏與命令列")
                 screen = self.wait_for('編輯可連按 Enter')
                 self.assertIn('命令：', screen)
                 self.assertIn('▏', screen)
@@ -184,7 +188,7 @@ class RenderTests(unittest.TestCase):
 
     def test_narrow_terminal_with_multiline_prompt(self):
         self.tmux("resize-window", "-x", "45", "-y", "16")
-        self.open_menu(4)
+        self.open_menu("選檔案，用 nvim")
         screen = self.wait_for("瀏覽目前目錄與子目錄")
         self.assert_no_launcher_residue(screen)
 
@@ -193,7 +197,7 @@ class RenderTests(unittest.TestCase):
         self.assert_no_launcher_residue(screen)
         self.assertNotIn("瀏覽目前目錄與子目錄", screen)
         self.tmux("send-keys", "-l", "go test")
-        self.open_menu(2)
+        self.open_menu("依目前指令")
         screen = self.wait_for("-race ./...")
         self.assert_no_launcher_residue(screen)
         self.assertRegex(screen, r"(?m)^ {0,2}輸入文字搜尋 ·", screen)
@@ -204,14 +208,14 @@ class RenderTests(unittest.TestCase):
 
     def test_task_menu_stages_launch_views_output_and_stages_rerun(self):
         self.tmux('send-keys', '-l', 'print TASK_MENU_OUTPUT')
-        self.open_menu(7, more=8)
+        self.open_menu("tmux 任務")
         self.wait_for('目前指令在獨立 pane 執行')
         self.tmux('send-keys', 'Enter')
         self.wait_for('TEST> menu task-start')
         self.assertEqual(len(self.tmux('list-panes', '-a').splitlines()), 1)
         self.tmux('send-keys', 'Enter')
         self.wait_for('任務已在')
-        self.open_menu(7, more=8)
+        self.open_menu("tmux 任務")
         deadline = time.monotonic() + 4
         while '已結束' not in self.screen() and time.monotonic() < deadline:
             self.tmux('send-keys', 'End', 'Enter')  # Refresh task status.
