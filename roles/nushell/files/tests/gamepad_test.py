@@ -310,6 +310,8 @@ class ControllerTests(unittest.TestCase):
     def test_main_home_end_reach_ai_and_favorites(self):
         self.send(ESC)
         self.send(END)
+        self.choose()  # More.
+        self.send(END)
         self.choose()
         self.assertIn('語意搜尋歷史指令'.encode(), self.output)
         self.send(BACK)
@@ -759,9 +761,10 @@ class ControllerTests(unittest.TestCase):
     def test_clear_with_tab_navigation_and_restore(self):
         self.send('print "keep this"')
         self.send(ESC)
-        for _ in range(16):
-            self.send(TAB, 0.03)
-        self.send(ENTER)
+        for index in (7, 9):  # More, then management.
+            for _ in range(index):
+                self.send(TAB, 0.03)
+            self.send(ENTER, 0.35)
         self.send(TAB * 2)
         self.send(ENTER)
         self.assertEqual(self.state()["buffer"], "")

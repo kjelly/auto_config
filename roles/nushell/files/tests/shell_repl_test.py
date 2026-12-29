@@ -70,6 +70,12 @@ class ShellReplTests(unittest.TestCase):
         self.send(f'cd {literal(self.base / relative)}\r', 0.35)
         return self.state()
 
+    def open_more(self, index):
+        self.send(b'\x1b[F')  # Main menu End -> More.
+        self.send(b'\r', 0.35)
+        self.send(b'\x1b[H' + b'\x1b[B' * index)
+        self.send(b'\r', 0.35)
+
     def test_completer_receives_expanded_alias_arguments(self):
         executable = self.bin / 'carapace'
         arguments = self.base / 'completer.json'
@@ -97,8 +103,7 @@ class ShellReplTests(unittest.TestCase):
     def test_continuous_edit_works_with_full_config_and_nushell_shell_env(self):
         self.send('print alpha beta')
         self.send(b'\x1b')
-        self.send(b'\x1b[F')  # Main menu End -> management.
-        self.send(b'\r', 0.35)
+        self.open_more(9)  # Management.
         self.send(b'\x1b[B' * 6)
         self.send(b'\r\r', 0.8)
         self.send(b'\x1b', 0.4)
@@ -121,8 +126,7 @@ class ShellReplTests(unittest.TestCase):
         marker = self.base / 'bash full-config result'
         self.send('printf "%s" "$(printf bash-value)" > ' + json.dumps(str(marker)))
         self.send(b'\x1b')
-        self.send(b'\x1b[H' + b'\x1b[B' * 9)  # Home -> first item; Bash is item 9.
-        self.send(b'\r', 0.35)
+        self.open_more(2)  # Bash.
         self.assertTrue(self.state()['buffer'].startswith('^bash '))
         self.assertFalse(marker.exists())
         self.send(b'\r', 0.35)
@@ -135,13 +139,11 @@ class ShellReplTests(unittest.TestCase):
         self.send(b'\x1b[D' * 2)
         before = self.state()
         self.send(b'\x1b')
-        self.send(b'\x1b[H' + b'\x1b[B' * 14)
-        self.send(b'\r', 0.35)
+        self.open_more(7)  # Drafts.
         self.send(b'\r', 0.35)
         self.assertEqual(self.state()['buffer'], '')
         self.send(b'\x1b')
-        self.send(b'\x1b[H' + b'\x1b[B' * 14)
-        self.send(b'\r', 0.35)
+        self.open_more(7)  # Drafts.
         self.send(b'\x1b[B\r', 0.35)
         self.send(b'\r', 0.35)
         after = self.state()
