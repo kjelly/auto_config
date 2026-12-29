@@ -419,7 +419,7 @@ def download-github [ repo: string@repo ] {
     let new = ($name|str replace -a - _|split column -c _ name|get 0.name)
     mv $name $"/tmp/aa/($new)"
   }
-  ^find /tmp/aa/ -type f -executable|lines|each {|it| cp $it ~/bin/ }
+  ^find /tmp/aa/ -type f -executable|lines|each {|it| mv $it ~/bin/ }
 }
 
 def download-link [ link: string ] {
