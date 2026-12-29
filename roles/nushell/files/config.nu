@@ -862,6 +862,118 @@ def --wrapped sshkey-new [
 # Esc opens the menu menu; selections are staged for review before execution.
 source scripts/gamepad.nu
 
+# Build a fresh origin snapshot without switching branches or touching local edits.
+def go-update [
+  repo: path = "."  # Any directory in the repository
+  --branch: string  # Default to origin's main or master
+  --list            # Show available commands without installing
+  --all             # Build all commands before installing any
+  --select          # Choose multiple commands interactively
+  --target: string  # One local Go command, e.g. ./cmd/hufu
+  --name: string    # Override the installed filename
+  --dry-run         # Inspect the fetched snapshot without building or installing
+  --replace-link    # Replace a symlink in ~/bin, leaving its referent untouched
+] {
+  if ([$list $all $select ($target != null)] | where $it == true | length) > 1 {
+    error make {msg: "Choose only one of --list, --all, --select or --target"}
+  }
+  if $name != null and ($list or $all or $select) { error make {msg: "--name requires single-command mode"} }
+  let root = (^git -C ($repo | path expand) rev-parse --show-toplevel | str trim)
+  let choices = if $branch == null { [main master] } else { [$branch] }
+  let refs = ($choices | each {|b| $"refs/heads/($b)" })
+  let remote = (^git -C $root ls-remote --symref origin HEAD ...$refs | lines | split column (char tab) value ref)
+  let preferred = ($remote | where value starts-with 'ref: ' | get -o value.0 | default '' | str replace 'ref: ' '')
+  let available = ($remote | where ref in $refs)
+  let selected = ($available | where ref == $preferred | get -o 0 | default ($available | get -o 0))
+  if $selected == null { error make {msg: $"No matching origin branch: ($choices | str join ', ')"} }
+  let sha = $selected.value
+  ^git -C $root fetch --quiet --no-tags --no-write-fetch-head origin $sha
+  let tmp = (mktemp -dt go-update.XXXXXX)
+  let tree = ($tmp | path join src)
+  let result = try {
+    ^git -C $root worktree add --quiet --detach $tree $sha
+    do {
+      cd $tree
+      $env.GOWORK = "off"
+      $env.GOMAXPROCS = "2"
+      $env.GOOS = (^go env GOHOSTOS | str trim)
+      $env.GOARCH = (^go env GOHOSTARCH | str trim)
+      let module = (^go list -m -f '{{.Path}}' | str trim
+        | str replace -r '/v([2-9]|[1-9][0-9]+)$' ''
+        | path basename)
+      let candidates = if $target != null {
+        if $target !~ '^([.]|[.]/[a-zA-Z0-9_./+-]+)$' or '..' in $target { error make {msg: "Use . or ./path for --target"} }
+        [$target]
+      } else {
+        glob cmd/* --no-file --no-symlink | each {|p| $"./cmd/($p | path basename)" } | prepend '.'
+      }
+      let mains = (^go list -find -e -f '{{if eq .Name "main"}}{{.Dir}}{{end}}' ...$candidates | lines | where $it != '')
+      if ($mains | is-empty) { error make {msg: "No Go main package found. Check --target."} }
+      let packages = ($mains | each {|dir|
+        if $dir == $tree { '.' } else { $"./($dir | path relative-to $tree)" }
+      })
+      let primary = $"./cmd/($module)"
+      let preferred_pkg = if $primary in $packages { $primary } else if '.' in $packages { '.' } else if ($packages | length) == 1 { $packages.0 }
+      let chosen = if $list or $all {
+        $packages
+      } else if $select {
+        $packages | input list --multi 'Select Go commands to install' | default []
+      } else if $preferred_pkg != null {
+        [$preferred_pkg]
+      } else {
+        error make {msg: $"Choose --target, --select or --all. Found: ($packages | str join ', ')"}
+      }
+      let bin = ($env.HOME | path join bin)
+      let plan = ($chosen | each {|pkg|
+        let binary = if $name != null { $name } else if $pkg == '.' { $module } else { $pkg | path basename }
+        if $binary !~ '^[a-zA-Z0-9_][a-zA-Z0-9_.+-]*$' { error make {msg: "Invalid binary name, specify --name"} }
+        let dest = ($bin | path join $binary)
+        {target: $pkg, binary: $binary, path: $dest, symlink: (($dest | path type) == 'symlink')}
+      })
+      if $list {
+        $plan | insert primary {|row| $row.target == $preferred_pkg }
+      } else if ($plan | is-empty) {
+        []
+      } else {
+        if ($plan.binary | uniq | length) != ($plan | length) {
+          error make {msg: "Duplicate output names. Install separately with --target and --name."}
+        }
+        if not $dry_run {
+          for row in $plan {
+            if $row.symlink and not $replace_link { error make {msg: $"($row.path) is a symlink. Use --replace-link to replace it."} }
+            if ($row.path | path type) == 'dir' { error make {msg: $"($row.path) is a directory"} }
+          }
+          mkdir $bin
+          let stage = (mktemp -d -p $bin .go-update.XXXXXX)
+          try {
+            for row in $plan {
+              ^go build -p 2 -o ($stage | path join $row.binary) $row.target
+            }
+            for row in $plan {
+              ^mv -fT -- ($stage | path join $row.binary) $row.path
+            }
+          } catch {|err|
+            rm -rf $stage
+            error make $err.raw
+          }
+          rm -r $stage
+        }
+        let results = ($plan | each {|row|
+          {branch: ($selected.ref | str replace 'refs/heads/' ''), commit: $sha, target: $row.target, path: $row.path, symlink: $row.symlink, installed: (not $dry_run)}
+        })
+        if $all or $select { $results } else { $results.0 }
+      }
+    }
+  } catch {|err|
+    if ($tree | path exists) { ^git -C $root worktree remove --force $tree }
+    rm -r $tmp
+    error make $err.raw
+  }
+  ^git -C $root worktree remove --force $tree
+  rm -r $tmp
+  $result
+}
+
 # Load user overrides after the defaults to allow command redefinitions.
 source ~/.config/custom.nu
 
