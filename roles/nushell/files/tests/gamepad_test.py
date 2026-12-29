@@ -361,6 +361,22 @@ class ControllerTests(unittest.TestCase):
         self.choose()
         self.assertEqual(self.state()['buffer'], 'print "中文追加" | str length')
 
+    def test_plain_menu_right_enters_and_left_goes_back(self):
+        before = self.state()
+        self.send(ESC)
+        self.send(DOWN * 4)  # Files.
+        output = self.send(RIGHT, 0.35)
+        self.assertIn('瀏覽目前目錄與子目錄'.encode(), output)
+        output = self.send(LEFT, 0.35)
+        self.assertIn('命令選單：'.encode(), output)
+        self.send(LEFT, 0.35)  # Left on the main menu closes it.
+        self.assertEqual(self.state(), before)
+
+    def test_right_selects_a_favorite_like_enter(self):
+        self.menu('favorites')
+        self.send(RIGHT, 0.35)
+        self.assertEqual(self.state()['buffer'], 'print TEST_EXECUTED')
+
     def test_page_up_down_navigate_long_list(self):
         self.favorites.write_text(json.dumps([{'label': f'ITEM {i:02}', 'command': f'print ITEM_{i}'} for i in range(40)]))
         self.menu('favorites')
