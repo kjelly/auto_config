@@ -169,6 +169,51 @@ class ToolTests(unittest.TestCase):
         self.assertEqual(len(actual), 1)
         self.assertEqual(actual[0]["cwd"], str(self.child))
 
+    def test_context_status_from_subdirectory_and_upstream_counts(self):
+        self.repository()
+
+        def actions():
+            return {row['label']: row.get('command') for row in self.nu('menu actions', cwd=self.child)}
+
+        self.assertEqual(list(actions()), ['切分支…', '其他工具…'])
+        self.git('branch', 'upstream')
+        self.git('branch', '--set-upstream-to=upstream')
+        for number in range(2):
+            self.git('commit', '--allow-empty', '-m', str(number))
+        self.assertEqual(actions()['推送（領先 2）'], f'^git "-C" {literal(self.root)} "push"')
+        self.git('switch', 'upstream')
+        self.git('branch', '--set-upstream-to=main')
+        self.assertEqual(actions()['拉取（落後 2）'], f'^git "-C" {literal(self.root)} "pull" "--ff-only"')
+        self.git('mv', 'old.txt', 'new.txt')
+        (self.root / 'new.txt').write_text('changed')
+        (self.root / '.gitignore').write_text('updated')
+        before = self.git('status', '--porcelain')
+        rows = actions()
+        self.assertIn('2 個檔案已修改 → 看差異', rows)
+        self.assertIn('1 個檔案已暫存 → 看已暫存的差異', rows)
+        self.assertIn('全部加入並提交…', rows)
+        self.assertIn('提交已暫存變更…', rows)
+        self.assertEqual(before, self.git('status', '--porcelain'))
+
+    @unittest.skipUnless(shutil.which('timeout'), 'requires timeout')
+    def test_slow_status_is_skipped_after_one_attempt(self):
+        log = self.base / 'calls'
+        env = self.stub('git', f"""
+import sys, time
+from pathlib import Path
+if 'status' in sys.argv:
+    with open({str(log)!r}, 'a') as stream:
+        stream.write('status')
+    time.sleep(1)
+else:
+    print({str(self.root)!r})
+""")
+        self.assertEqual(self.nu('menu actions', env=env), self.nu('menu more-actions'))
+        self.assertEqual(log.read_text(), 'status')
+
+    def test_empty_context_opens_tools_directly(self):
+        self.assertEqual(self.nu('menu actions'), self.nu('menu more-actions'))
+
     def test_git_files_preserve_renames_newlines_and_untracked_paths(self):
         self.repository()
         renamed = 'new "quoted" $(literal).txt'

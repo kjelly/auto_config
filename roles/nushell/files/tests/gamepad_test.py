@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import pty
+import re
 import select
 import shlex
 import shutil
@@ -33,6 +34,29 @@ HOME, END, SHIFT_TAB, PAGE_UP, PAGE_DOWN = b"\x1b[H", b"\x1b[F", b"\x1b[Z", b"\x
 
 def literal(value):
     return json.dumps(str(value), ensure_ascii=False)
+
+
+# Every picker test imports this module. Without color, fzf marks the current row
+# with reverse video regardless of the caller's terminal and color settings.
+os.environ["NO_COLOR"] = "1"
+
+
+# Plain fzf menus highlight the current label in reverse video. Nu's
+# input list places a colored ">" before it. Follow the selection through
+# scrolling, including rows that weren't visible when the picker opened.
+def select_label(test, label, *, key=ENTER, step=DOWN):
+    for _ in range(32):
+        matches = re.findall(rb'(?:\x1b\[[0-9;]*;7m|>\x1b\[0m )([^\x1b\r\n]+)', test.output[-16000:])
+        if matches and matches[-1].startswith(label.encode()):
+            return test.send(key, 0.35)
+        test.send(step, 0.03)
+    test.fail(f"Could not select {label!r}: {test.output[-800:]!r}")
+
+
+def select_tool(test, screen, label, **keys):
+    if '其他工具…'.encode() in screen:
+        select_label(test, '其他工具…', step=keys.get('step', DOWN))
+    return select_label(test, label, **keys)
 
 
 class ControllerTests(unittest.TestCase):
@@ -96,12 +120,70 @@ class ControllerTests(unittest.TestCase):
         self.choose()
         self.assertEqual(self.state()['buffer'], 'go build ./...')
 
+    def test_recent_command_is_first_and_staged_verbatim(self):
+        screen = self.send(ESC)
+        self.assertLess(screen.index(b'print FIRST'), screen.index(b'go build'))
+        self.assertNotIn(b'print OTHER', screen)
+        self.choose()
+        self.assertEqual(self.state()['buffer'], 'print FIRST\nprint SECOND')
+
+    def test_push_and_pull_only_fill_the_buffer(self):
+        def git(*args):
+            return subprocess.check_output(['git', '-C', self.cwd, *args], text=True)
+
+        git('init', '-q', '-b', 'main')
+        for name in ('first', 'second'):
+            git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
+                'commit', '--allow-empty', '-qm', name)
+        git('branch', 'behind', 'HEAD~1')
+        git('branch', '--set-upstream-to=behind')
+        refs = git('show-ref')
+        self.send(ESC)
+        select_label(self, '推送（領先 1）')
+        self.assertEqual(self.state()['buffer'], f'^git "-C" {literal(self.cwd)} "push"')
+        self.send(b'\x03')
+        git('switch', '-q', 'behind')
+        git('branch', '--set-upstream-to=main')
+        self.send(ESC)
+        select_label(self, '拉取（落後 1）')
+        self.assertEqual(self.state()['buffer'], f'^git "-C" {literal(self.cwd)} "pull" "--ff-only"')
+        self.assertEqual(git('show-ref'), refs)
+
+    def test_commit_choices_stage_only_and_preserve_subject(self):
+        def git(*args):
+            return subprocess.check_output(['git', '-C', self.cwd, *args], text=True)
+
+        git('init', '-q')
+        subject = 'Test "quotes" $(literal) 中文'
+        git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
+            'commit', '--allow-empty', '-qm', subject)
+        head = git('rev-parse', 'HEAD')
+        self.send('$env.GAMEPAD_OLLAMA_HOST = "http://127.0.0.1:1"\r')
+        self.send(ESC)
+        choices = select_label(self, '全部加入並提交…')
+        self.assertNotIn(b'Ollama', choices)
+        select_label(self, '留空')
+        state = self.state()
+        self.assertIn('"add" "-A"', state['buffer'])
+        self.assertTrue(state['buffer'].endswith('"commit" "-m" ""'))
+        self.assertEqual(state['cursor'], len(state['buffer']) - 1)
+        self.assertEqual(git('diff', '--cached', '--name-only'), '')
+        self.send(b'\x03')
+        git('add', 'ordinary-file')
+        self.send(ESC)
+        select_label(self, '提交已暫存變更…')
+        select_label(self, '從最近')
+        self.choose()
+        staged = self.state()['buffer']
+        self.assertNotIn('"add"', staged)
+        self.assertTrue(staged.endswith(literal(subject)), staged)
+        self.assertEqual(head, git('rev-parse', 'HEAD'))
+
     def test_typed_menu_stages_command_and_waits_for_another_enter(self):
         marker = self.base / 'keyboard-confirmed'
         command = f'"confirmed" | save {literal(marker)}'
         self.favorites.write_text(json.dumps([{'label': 'KEYBOARD FAVORITE', 'command': command}]))
-        self.send('menu\r', 0.35)
-        self.choose()  # favorites
+        select_tool(self, self.send('menu\r', 0.35), '收藏命令')
         self.choose()
         self.assertEqual(self.state()['buffer'], command)
         self.assertFalse(marker.exists())
@@ -159,7 +241,7 @@ class ControllerTests(unittest.TestCase):
                 if not chunk:
                     break
                 data += chunk
-                if b"\x1b[6n" in chunk:
+                for _ in range(chunk.count(b"\x1b[6n")):
                     os.write(self.fd, b"\x1b[1;1R")
         self.output += data
         return data
@@ -207,17 +289,16 @@ class ControllerTests(unittest.TestCase):
             if action in list(management)[4:] and not stay_open:
                 output += self.close_editor()
             return output
-        more = {"directories": 0, "edit": 1, "bash": 2, "insert_paths": 3, "templates": 4,
-                "clipboard": 5, "history_programs": 6, "drafts": 7, "tasks": 8, "manage": 9,
-                "ai": 10}
-        if action in more:
-            # The less frequent tools sit one level down, under the last main row.
-            self.send(ESC)
-            return self.choose(7) + self.choose(more[action])
-        index = {"favorites": 0, "history_here": 1, "snippets": 2, "project": 3,
-                 "files": 4, "git": 5, "tmux": 6}[action]
-        self.send(ESC)
-        return self.choose(index)
+        labels = {
+            "favorites": "收藏命令", "history_here": "歷史搜尋", "snippets": "依目前指令",
+            "project": "本專案操作", "files": "選檔案，用 nvim", "git": "Git 工具",
+            "tmux": "tmux 工作區", "directories": "瀏覽目錄", "edit": "用 nvim 編輯",
+            "bash": "用 Bash", "insert_paths": "選檔案／目錄", "templates": "參數化收藏",
+            "clipboard": "剪貼簿與 cb", "history_programs": "免打字歷史篩選",
+            "drafts": "命令草稿", "tasks": "tmux 任務", "manage": "管理收藏與命令列",
+            "ai": "AI 助手",
+        }
+        return select_tool(self, self.send(ESC), labels[action])
 
     def stage_fixture_buffer(self, buffer):
         self.favorites.write_text(json.dumps([{'label': 'FIXTURE', 'command': buffer}], ensure_ascii=False))
@@ -363,10 +444,10 @@ class ControllerTests(unittest.TestCase):
 
     def test_plain_menu_right_enters_and_left_goes_back(self):
         before = self.state()
-        self.send(ESC)
-        self.send(DOWN * 4)  # Files.
-        output = self.send(RIGHT, 0.35)
+        output = select_tool(self, self.send(ESC), '選檔案，用 nvim', key=RIGHT)
         self.assertIn('瀏覽目前目錄與子目錄'.encode(), output)
+        output = self.send(LEFT, 0.35)
+        self.assertIn('收藏命令'.encode(), output)
         output = self.send(LEFT, 0.35)
         self.assertIn('命令選單：'.encode(), output)
         self.send(LEFT, 0.35)  # Left on the main menu closes it.
@@ -489,11 +570,11 @@ class ControllerTests(unittest.TestCase):
         self.assertEqual(state['buffer'], 'a中')
         self.assertEqual(state['cursor'], 1)
 
-    def test_back_from_repeated_edit_returns_to_main_without_reverting(self):
+    def test_back_from_repeated_edit_returns_to_tools_without_reverting(self):
         self.stage_fixture_buffer('print alpha beta')
         self.menu('delete_word', stay_open=True)
         output = self.send(BACK, 0.35)
-        self.assertIn('命令選單：'.encode(), output)
+        self.assertIn('收藏命令'.encode(), output)
         self.close_editor()
         self.assertEqual(self.state()['buffer'], 'print alpha ')
 
@@ -776,11 +857,7 @@ class ControllerTests(unittest.TestCase):
 
     def test_clear_with_tab_navigation_and_restore(self):
         self.send('print "keep this"')
-        self.send(ESC)
-        for index in (7, 9):  # More, then management.
-            for _ in range(index):
-                self.send(TAB, 0.03)
-            self.send(ENTER, 0.35)
+        select_tool(self, self.send(ESC), '管理收藏與命令列', step=TAB)
         self.send(TAB * 2)
         self.send(ENTER)
         self.assertEqual(self.state()["buffer"], "")
@@ -832,8 +909,8 @@ class ControllerTests(unittest.TestCase):
         self.menu("files")
         self.choose(1)  # Project file search.
         self.send(BACK)  # Files menu.
-        self.send(BACK)  # Main menu.
-        self.choose()  # Favorites.
+        self.send(BACK)  # Tools menu.
+        select_label(self, '收藏命令')
         self.send(ENTER)
         self.assertEqual(self.state()["buffer"], "print TEST_EXECUTED")
 
@@ -875,7 +952,7 @@ class ControllerTests(unittest.TestCase):
         self.send(ENTER)
         self.menu("history_here")
         self.send(BACK)
-        self.choose()  # Favorites from main.
+        select_label(self, '收藏命令')
         self.send(ENTER)
         self.assertEqual(self.state()["buffer"], "print TEST_EXECUTED")
 
@@ -885,8 +962,8 @@ class ControllerTests(unittest.TestCase):
         self.send(RIGHT, 0.35)  # Persist query while changing scope.
         for _ in range(4):
             self.send(BACK)
-        self.send(BACK)  # Empty query: return to main.
-        self.choose(1)  # History again.
+        self.send(BACK)  # Empty query: return to tools.
+        select_label(self, '歷史搜尋')
         self.send("build")
         self.send(ENTER)
         self.assertEqual(self.state()["buffer"], "go build ./...")

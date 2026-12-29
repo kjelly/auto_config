@@ -209,6 +209,7 @@ class AiMenuTests(unittest.TestCase):
     send = core.ControllerTests.send
     state = core.ControllerTests.state
     choose = core.ControllerTests.choose
+    menu = core.ControllerTests.menu
     wait_for_json = core.ControllerTests.wait_for_json
 
     def setUp(self):
@@ -223,10 +224,30 @@ class AiMenuTests(unittest.TestCase):
         self.output = b''
 
     def ai_menu(self):
-        self.send(core.ESC)
-        self.choose(7)  # More.
-        self.choose(10)
+        self.menu('ai')
         self.assertIn('AI 助手（Ollama）'.encode(), self.output[-7000:])
+
+    def test_commit_preview_uses_staged_diff_and_quotes_model_text(self):
+        subprocess.run(['git', 'init', '-q', self.cwd], check=True)
+        path = self.cwd / 'ordinary-file'
+        path.write_text('staged value')
+        subprocess.run(['git', '-C', self.cwd, 'add', '.'], check=True)
+        path.write_text('unstaged value')
+        subject = 'Update "value"; print $(literal)'
+        self.server.reply = {'subject': subject}
+        self.send('preserve')
+        for accept in (False, True):
+            self.send(core.ESC)
+            core.select_label(self, '提交已暫存變更…')
+            preview = core.select_label(self, 'Ollama')
+            self.assertIn(b'Update', preview)
+            content = json.loads(self.server.requests[-1][1]['messages'][1]['content'])
+            self.assertIn('staged value', content['text'])
+            self.assertNotIn('unstaged value', content['text'])
+            self.send(core.ENTER if accept else core.ESC, 0.35)
+            expected = f'^git "-C" {core.literal(self.cwd)} "commit" "-m" {core.literal(subject)}'
+            self.assertEqual(self.state()['buffer'], expected if accept else 'preserve')
+        self.assertEqual(subprocess.check_output(['git', '-C', self.cwd, 'show', ':ordinary-file']), b'staged value')
 
     def test_generate_from_main_menu_stages_only_after_review_and_supports_undo(self):
         marker = self.base / 'must-not-run'
@@ -240,10 +261,7 @@ class AiMenuTests(unittest.TestCase):
         self.choose()  # Stage after preview.
         self.assertEqual(self.state()['buffer'], command)
         self.assertFalse(marker.exists())
-        self.send(core.ESC)
-        self.choose(7)  # More.
-        self.choose(9)  # Management.
-        self.choose(3)  # Undo.
+        self.menu('undo')
         self.assertEqual(self.state()['buffer'], '找出最近七天的大檔案')
 
     def test_explain_native_shows_parameters_effects_and_preserves_cursor(self):

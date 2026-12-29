@@ -125,7 +125,7 @@ def "menu pick" [items: list<record>, title: string, --browse, --fuzzy, --histor
   } else { ['--no-input' '--disabled' '--no-sort'] })
   let editor_options = (if $editor_state != null { ['--with-shell' 'sh -c'] } else { [] })
   let result = (with-env {FZF_DEFAULT_OPTS: '', FZF_DEFAULT_OPTS_FILE: '', GAMEPAD_EDIT_NU: $nu.current-exe, GAMEPAD_EDIT_WORKER: $GAMEPAD_EDIT_WORKER, GAMEPAD_EDIT_STATE: ($editor_state | default '')} {
-    $rows | (^fzf ...$search_options ...$editor_options --layout=reverse --height='~14' --cycle
+    $rows | (^fzf ...$search_options ...$editor_options --layout=reverse --height='~16' --cycle
       --delimiter "\t" --with-nth=2.. --bind $bindings --print-query
       --header $title) | complete
   })
@@ -317,7 +317,7 @@ def "menu history-data" [--here, --status: string = 'all'] {
 }
 
 def "menu history-items" [--here, --status: string = 'all', --project: path] {
-  let rows = $in
+  let rows = ($in | default [])
   let current = $env.PWD
   # A typed launcher is recorded before its picker opens. Offering that same
   # launcher as the first result would send keyboard users back into the picker.
@@ -417,10 +417,51 @@ def "menu bash-command" [text: string] {
   menu command bash [--noprofile --norc -c $text]
 }
 
+def "menu git-commit" [root: path, all: bool] {
+  let model = (menu ai commit-model)
+  let recent = (^git -C $root log -15 '--format=%s' | complete)
+  mut options = [{label: '留空，自己填寫', source: empty}]
+  if $recent.exit_code == 0 {
+    $options ++= [{label: '從最近的提交主旨挑選', source: recent}]
+  }
+  if $model != null {
+    $options ++= [{label: 'Ollama 依差異產生主旨', source: ai}]
+  }
+  loop {
+    let choice = (menu choose $options '提交訊息')
+    if $choice.key != enter { return $choice }
+    let source = $choice.item.source
+    let subject = (match $source {
+      empty => { '' }
+      recent => {
+        let subjects = ($recent.stdout | lines | each {|line| {label: $line} })
+        let pick = (menu choose $subjects '最近的提交主旨')
+        if $pick.key == cancel { return $pick }
+        if $pick.key == back { continue }
+        $pick.item.label
+      }
+      ai => { menu ai subject $model $root $all }
+    })
+    let prefix = (if $all { (menu command git [-C $root add -A]) + '; ' } else { '' })
+    let command = $prefix + (menu command git [-C $root commit -m $subject])
+    if $source == ai {
+      let preview = (menu ai preview $command $subject)
+      if $preview.key == cancel { return $preview }
+      if $preview.key == back { continue }
+      if $preview.item.report? == true {
+        if (menu ai report $command).key == cancel { return {key: cancel} }
+      }
+      if $preview.item.stage? != true { continue }
+    }
+    return {key: enter, command: $command, empty: ($source == empty)}
+  }
+}
+
 def --env "menu run" [initial_action: string] {
   # Hand the terminal to fzf without leaving Reedline hints or menu rows behind.
   print --no-newline (ansi clear_screen_from_cursor_to_end)
   mut action = $initial_action
+  mut in_tools = false
   mut directory = $env.PWD
   mut notice = ''
   mut history_query = (if $initial_action in [history_here history_all] { commandline } else { '' })
@@ -428,12 +469,30 @@ def --env "menu run" [initial_action: string] {
   mut file_query = ''
   mut root = ''
   loop {
+    if $action == main and $in_tools { $action = 'more' }
     if $action == main {
       let title = (if (menu has-fzf) { $"($notice)命令選單：↑↓ / Tab 選擇 · → / Enter 確認 · ← / Backspace / Esc 關閉(char newline)(menu navigation-hint)" } else { $"($notice)命令選單：" })
       let selected = (menu pick (menu actions) $title)
       if $selected.key in [cancel back] { return }
+      if $selected.item.command? != null {
+        menu replace $selected.item.command
+        return
+      }
       $action = $selected.item.action
       $notice = ''
+      if $action in [git_commit git_commit_all] {
+        let result = (try {
+          menu git-commit $selected.item.root ($action == git_commit_all)
+        } catch {|err| {key: back, notice: (menu ai clean $err.msg)} })
+        if $result.key == cancel { return }
+        if $result.key == enter {
+          menu replace $result.command
+          if $result.empty { commandline set-cursor ((commandline get-cursor) - 1) }
+          return
+        }
+        $notice = ($result.notice? | default '') + (char newline)
+        $action = 'main'
+      }
       continue
     }
     if $action == manage {
@@ -617,14 +676,18 @@ def --env "menu run" [initial_action: string] {
       continue
     }
     if $selected.key == back {
+      if $action == more { $in_tools = false }
       if $is_history { $history_query = '' }
       if $action == files_project { $file_query = '' }
       if ($action in [directories files_browser]) and ($directory != ($directory | path dirname)) {
         $directory = ($directory | path dirname)
+      } else if $action == git_branches and not $in_tools {
+        $action = 'main'
       } else { $action = (menu parent $action) }
       continue
     }
     if $selected.item.action? != null {
+      if $action == more { $in_tools = true }
       $action = $selected.item.action
       continue
     }
@@ -670,6 +733,16 @@ def --env "menu run" [initial_action: string] {
 }
 
 def "menu actions" [] {
+  let recent = (menu history-data --here | take 4 | each {|item|
+    {label: $item.command, command: $item.command}
+  })
+  let root = (menu git-root)
+  let items = ($recent | append (if $root == null { [] } else { menu git-actions $root }))
+  if ($items | is-empty) { return (menu more-actions) }
+  $items | append {label: '其他工具…', action: more}
+}
+
+def "menu more-actions" [] {
   [
     {label: '收藏命令', action: favorites}
     {label: (if (menu has-fzf) { '歷史搜尋（預設目前目錄，→ 全域）' } else { '歷史搜尋（預設目前目錄）' }), action: history_here}
@@ -678,13 +751,6 @@ def "menu actions" [] {
     {label: '選檔案，用 nvim 開啟', action: files}
     {label: 'Git 工具', action: git}
     {label: 'tmux 工作區切換', action: tmux}
-    {label: '更多功能…', action: more}
-  ]
-}
-
-# The main menu stays within one screen; the less frequent tools open from here.
-def "menu more-actions" [] {
-  [
     {label: '瀏覽目錄', action: directories}
     {label: '用 nvim 編輯命令列（Ctrl-O）', action: edit}
     {label: '用 Bash 執行目前文字（先預覽，再按 Enter）', action: bash}
