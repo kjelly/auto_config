@@ -94,6 +94,64 @@ Fish, Zsh, and Nushell roles own their shell initialization. Nushell defaults to
 Starship; select `nushell_prompt: oh-my-posh` explicitly to use Oh My Posh.
 Missing Starship does not implicitly activate Oh My Posh.
 
+In Nushell, Esc considers the latest 500 commands from the Git project or
+current directory. Local commands fill the menu first. A frequently reused
+argument variant of at least 12 characters can take the final slot. With space
+available, up to two variants appear, one per program. Use Right to see the rest.
+
+`下一步` predicts a different command, including another argument combination
+of the same program. It requires at least two observations and a 15% share of
+the weighted transitions from the current group. A month-old observation has
+half the weight of a new one. Older databases use 100 entries instead of a month.
+
+Two optional NUON files live under `$nu.default-config-dir`. Keep both local.
+The role leaves them untouched. They are read as data when opening the menu.
+
+- `gamepad-global.nuon` contains a list of exact command strings. With SQLite,
+  `全域` fills spare slots with listed commands that succeeded in at least three
+  directories among the latest 2,000 entries. The 30-second cache checks for
+  changes to the list. Without a valid list, global suggestions are disabled.
+- `gamepad-templates.nuon` contains a list of records with `label`, `command`
+  and `parameters`, using the same format as parameterized favorites.
+  The `numbers` field accepts positive integers separated by spaces. Enter them
+  at the keyboard prompt or select digits with the controller. When a typed
+  prefix or visible command matches a personal template, `t` on the home menu
+  opens the matching templates.
+
+Selecting a command fills the line for review. Press Enter again to run it.
+
+Type a prefix before pressing Esc to filter both local and global suggestions.
+The menu matches the text to the left of the cursor literally, ignoring leading
+whitespace. For example, `git ` excludes `gitk`. SQLite returns the latest 500
+matching local entries. Each argument combination gets its own row. Esc cancels
+without changing the input or cursor. An empty prefix keeps the usual ranking.
+
+With fzf, press the key shown in brackets to select a row directly. The Esc
+menu numbers recommendations from `1` to `9`, then `0`. More recommendations
+uses the next number or `r` when all ten are taken. Press `m` for other tools,
+then `f` for favorites, `h` for history, `g` for Git or `a` for the AI assistant.
+The full recommendation list and argument variants continue with `a` through
+`z` after `0`. Arrow keys, Tab and Enter still work throughout. Search fields
+keep letters and digits for typing. Without fzf, use the native list controls.
+
+The tools menu contains up to 13 entries. It hides Git outside a repository,
+tmux and nvim actions when the executables are absent, and snippets when the
+command line is blank. Project tools appear for supported task files or a
+matching project command among the latest 500 project history entries.
+An empty command line or a Git prefix shows relevant Git status actions on the
+home screen. Equivalent history suggestions are omitted. Switch branches under
+Git tools. When no recommendations, templates or Git actions match, Esc opens the
+tools menu directly, even if you have typed a prefix.
+
+| Tools menu | Keyboard and controller navigation |
+| --- | --- |
+| `f` Favorites | Choose a saved command or parameterized favorite directly. `r` opens personal and built-in templates, `a` saves the current line and `x` opens removal. |
+| `h` History | Use Ctrl-P to filter by program. With a controller, press Left while already in local history. The native list has an explicit program filter. |
+| `n` Command line | `u` undoes, `x` clears, `e` edits in nvim, `s` opens drafts, `b` prepares a Bash command and `m` opens cursor and text editing. |
+
+All submenu actions are also selectable with the direction keys and Enter.
+Use Backspace to return from a plain menu, or select Back in the native list.
+
 Optional tools are selected in playbook variables (none are enabled by default):
 
 ```yaml

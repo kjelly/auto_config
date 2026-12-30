@@ -368,9 +368,8 @@ def "menu ai commit-model" [] {
   } catch { null }
 }
 
-def "menu ai subject" [model: record, root: path, all: bool] {
-  let staged = (menu checked git [-C $root diff --no-ext-diff --cached --])
-  let diff = (if $all { $staged + (menu checked git [-C $root diff --no-ext-diff --]) } else { $staged })
+def "menu ai subject" [model: record, root: path] {
+  let diff = (menu checked git [-C $root diff --no-ext-diff --cached --])
   if ($diff | is-empty) { error make {msg: '沒有可用的 Git 差異。'} }
   if ($diff | str length) > 16000 { error make {msg: '差異超過 16000 字元，請自行填寫提交訊息。'} }
   let response = (menu ai request chat {

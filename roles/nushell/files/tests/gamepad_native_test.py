@@ -27,6 +27,8 @@ class NativeMenuTests(unittest.TestCase):
         bindir.mkdir()
         if shutil.which('git'):
             (bindir / 'git').symlink_to(shutil.which('git'))
+        if shutil.which('nvim'):
+            (bindir / 'nvim').symlink_to(shutil.which('nvim'))
         self.send(f'$env.PATH = [{core.literal(bindir)}]\r')
         self.output = b''
 
@@ -35,21 +37,54 @@ class NativeMenuTests(unittest.TestCase):
         self.send(label)
         self.choose()
 
+    def test_prefix_lists_individual_commands_without_fzf(self):
+        self.send('print "中')
+        screen = self.send(core.ESC)
+        self.assertNotIn(b'go build', screen)
+        self.assertNotIn(b'print FIRST', screen)
+        self.choose()
+        self.assertEqual(self.state()['buffer'], 'print "中文追加" | str length')
+
+    def test_number_template_with_controller_only(self):
+        (self.base / 'gamepad-templates.nuon').write_text(json.dumps([
+            {'label': 'Choose numbers', 'command': 'fixture {{ids}}',
+             'parameters': [{'name': 'ids', 'kind': 'numbers'}]}]))
+        self.menu('templates')
+        self.choose()
+        self.choose(2)
+        self.choose(4)
+        self.choose(11)  # Next number
+        self.choose(3)
+        self.choose()
+        self.assertEqual(self.state()['buffer'], 'fixture 24 3')
+
+    def test_unmatched_prefix_opens_tools_directly_without_fzf(self):
+        self.send('unmatched-prefix')
+        before = self.state()
+        screen = self.send(core.ESC)
+        self.assertNotIn('其他工具…'.encode(), screen)
+        self.assertIn('收藏命令'.encode(), screen)
+        self.send(core.ESC, 0.35)
+        self.assertEqual(self.state(), before)
+
     def test_parameter_variants_without_fzf(self):
-        self.send(core.ESC)
+        screen = self.send(core.ESC)
+        self.assertNotIn(b'[1] print FIRST', screen)
         core.select_label(self, '其他參數：print')
         self.choose(1)
         self.assertEqual(self.state()['buffer'], 'print "中文追加" | str length')
 
-    def test_context_history_and_add_wait_for_enter(self):
+    def test_context_history_and_diff_wait_for_enter(self):
         subprocess.run(['git', 'init', '-q', self.cwd], check=True)
         self.send(core.ESC)
         core.select_label(self, 'go build')
         self.assertEqual(self.state()['buffer'], 'go build ./...')
+        subprocess.run(['git', '-C', self.cwd, 'add', 'ordinary-file'], check=True)
+        self.send(b'\x03')
         self.send(core.ESC)
-        core.select_label(self, '全部加入')
-        self.assertTrue(self.state()['buffer'].endswith('"add" "-A"'))
-        self.assertEqual(subprocess.check_output(['git', '-C', self.cwd, 'ls-files']), b'')
+        core.select_label(self, '1 個檔案已暫存 → 看已暫存的差異')
+        self.assertTrue(self.state()['buffer'].endswith('"diff" "--cached" "--"'))
+        self.assertEqual(subprocess.check_output(['git', '-C', self.cwd, 'ls-files']), b'ordinary-file\n')
 
     def test_favorite_stages_literal_command_without_executing(self):
         marker = self.base / 'not executed'
@@ -66,7 +101,7 @@ class NativeMenuTests(unittest.TestCase):
         self.send(core.LEFT)
         before = self.state()
         self.menu('favorites')
-        self.choose(1)  # Explicit Back follows the favorite.
+        self.choose(4)  # Explicit Back follows the favorite and controls.
         self.assertIn('收藏命令'.encode(), self.output[-6000:])
         self.assertNotIn(b'Backspace', self.output[-2500:])
         self.send(core.ESC, 0.35)
@@ -77,8 +112,7 @@ class NativeMenuTests(unittest.TestCase):
             {'label': 'duplicate', 'command': 'print FIRST'},
             {'label': 'duplicate', 'command': 'print SECOND'},
         ]))
-        self.menu('manage')
-        self.choose(1)  # Remove favorite.
+        self.menu('remove_favorite')
         self.choose(1)  # Remove the second of two identical labels.
         self.send(core.ESC, 0.35)
         result = subprocess.run([core.NU, '-n', '-c',
@@ -176,9 +210,9 @@ class NativeMenuTests(unittest.TestCase):
     def test_management_reopens_updated_preview_and_undo_restores_command(self):
         self.send('print FIRST SECOND')
         self.menu('manage')
-        self.choose(6)  # Delete previous word.
+        self.choose(4)  # Delete previous word.
         self.assertIn('命令： print FIRST'.encode(), self.output[-7000:])
-        self.choose(6)  # Delete previous word again.
+        self.choose(4)  # Delete previous word again.
         self.send(core.ESC, 0.35)
         self.assertEqual(self.state()['buffer'], 'print ')
         self.menu('undo')

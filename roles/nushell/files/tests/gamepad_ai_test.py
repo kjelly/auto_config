@@ -235,7 +235,7 @@ class AiMenuTests(unittest.TestCase):
         path.write_text('unstaged value')
         subject = 'Update "value"; print $(literal)'
         self.server.reply = {'subject': subject}
-        self.send('preserve')
+        self.send('git commit')
         for accept in (False, True):
             self.send(core.ESC)
             core.select_label(self, '提交已暫存變更…')
@@ -246,7 +246,7 @@ class AiMenuTests(unittest.TestCase):
             self.assertNotIn('unstaged value', content['text'])
             self.send(core.ENTER if accept else core.ESC, 0.35)
             expected = f'^git "-C" {core.literal(self.cwd)} "commit" "-m" {core.literal(subject)}'
-            self.assertEqual(self.state()['buffer'], expected if accept else 'preserve')
+            self.assertEqual(self.state()['buffer'], expected if accept else 'git commit')
         self.assertEqual(subprocess.check_output(['git', '-C', self.cwd, 'show', ':ordinary-file']), b'staged value')
 
     def test_generate_from_main_menu_stages_only_after_review_and_supports_undo(self):

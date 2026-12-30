@@ -281,6 +281,13 @@ class WorkflowValueTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         return json.loads(result.stdout)
 
+    def test_number_field_rejects_non_numeric_input(self):
+        for text in ['0', '-1', '12; echo unsafe', '2 --other', '$(date)', '1.5']:
+            with self.subTest(text=text):
+                result = self.nu('menu render-template {command: "print {{x}}", parameters: '
+                                 '[{name: x, kind: numbers}]} ' + json.dumps({'x': text}), check=False)
+                self.assertNotEqual(result.returncode, 0)
+
     def test_template_repeated_placeholder_does_not_expand_inserted_placeholders(self):
         result = self.nu('menu render-template {command: "print {{x}} {{x}}", parameters: '
                          '[{name: x, kind: choice, choices: [a]}]} {x: "{{x}} $literal \\u{005c}value"}')

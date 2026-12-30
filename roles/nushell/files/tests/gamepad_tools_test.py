@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -23,7 +24,7 @@ class ToolTests(unittest.TestCase):
         self.root.mkdir()
         self.child = self.root / "src"
         self.child.mkdir()
-        self.env = dict(os.environ, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL="/dev/null")
+        self.env = dict(os.environ, GAMEPAD_CONFIG_DIR=str(self.base), GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL="/dev/null")
 
     def tearDown(self):
         self.temp.cleanup()
@@ -175,7 +176,8 @@ class ToolTests(unittest.TestCase):
         def actions():
             return {row['label']: row.get('command') for row in self.nu('menu actions', cwd=self.child)}
 
-        self.assertEqual(list(actions()), ['切分支…', '其他工具…'])
+        self.assertNotIn('切分支…', actions())
+        self.assertIn('Git 工具', actions())
         self.git('branch', 'upstream')
         self.git('branch', '--set-upstream-to=upstream')
         for number in range(2):
@@ -191,7 +193,8 @@ class ToolTests(unittest.TestCase):
         rows = actions()
         self.assertIn('2 個檔案已修改 → 看差異', rows)
         self.assertIn('1 個檔案已暫存 → 看已暫存的差異', rows)
-        self.assertIn('全部加入並提交…', rows)
+        self.assertNotIn('全部加入', rows)
+        self.assertNotIn('全部加入並提交…', rows)
         self.assertIn('提交已暫存變更…', rows)
         self.assertEqual(before, self.git('status', '--porcelain'))
 
@@ -208,8 +211,37 @@ if 'status' in sys.argv:
 else:
     print({str(self.root)!r})
 """)
-        self.assertEqual(self.nu('menu actions', env=env), self.nu('menu more-actions'))
+        self.assertEqual(self.nu('menu actions', env=env), self.nu('menu more-actions', env=env))
         self.assertEqual(log.read_text(), 'status')
+
+    def test_context_tools_hide_missing_binaries_and_empty_project(self):
+        tools, commands = self.nu('$env.PATH = []; [(menu more-actions | get action) '
+                                  '(menu command-tools | get action)]')
+        self.assertEqual(tools, ['favorites', 'history_here', 'directories', 'insert_paths',
+                                 'clipboard', 'command_tools', 'ai'])
+        self.assertEqual(commands, ['undo', 'clear', 'drafts', 'bash', 'manage'])
+
+    def test_git_context_deduplicates_only_equivalent_commands(self):
+        self.repository()
+        (self.root / 'old.txt').write_text('updated')
+        env = self.global_history([(cmd, str(self.root), 0) for cmd in
+                                   ['git diff', '^git diff', 'git diff --stat', 'go test ./...']])
+        labels = self.nu("menu actions --prefix 'git ' | get label", env=env)
+        self.assertEqual(labels, ['git diff --stat  〔最近〕', '1 個檔案已修改 → 看差異', '其他工具…'])
+        self.assertEqual(self.nu("menu actions --prefix 'go' | get label", env=env),
+                         ['go test ./...  〔最近〕', '其他工具…'])
+
+    def test_shortcuts_cover_tools_and_stop_after_z(self):
+        self.repository()
+        (self.root / 'go.mod').touch()
+        keys = self.nu('menu shortcuts (menu more-actions --buffer git) tools')
+        self.assertEqual(''.join(keys), 'fhspgeditkcna')
+        self.assertEqual(len(keys), len(set(keys)))
+        ranked = self.nu('menu shortcuts (1..40 | each {|i| {label: $"row ($i)"} }) list')
+        self.assertEqual(''.join(ranked), '1234567890abcdefghijklmnopqrstuvwxyz')
+        home = self.nu("""let recommendations = (1..11 | each {|i| {label: $"row ($i)"} })
+            menu shortcuts ($recommendations | append {shortcut: 'm', action: more}) home""")
+        self.assertEqual(''.join(home), '1234567890rm')
 
     def test_recommendations_score_repeats_and_keep_unique_variants(self):
         rows = self.nu("""[
@@ -224,7 +256,7 @@ else:
             {command: 'go build', cwd: $env.PWD}
             {command: 'git status -s', cwd: $env.PWD}
             {command: '^git diff', cwd: $env.PWD}
-        ] | menu recommendations $env.PWD""")
+        ] | menu recommendations $env.PWD --git-count 4""")
         self.assertEqual(rows[-1]['action'], 'recommendations')
         self.assertEqual(rows[-1]['ranked'][-1]['group'], 'ls')
         self.assertEqual([r['group'] for r in rows[:-1]],
@@ -233,9 +265,169 @@ else:
         self.assertEqual(len(rows[5]['variants']), 1)
         self.assertIn('常用', rows[5]['label'])
 
+    def test_next_commands_rank_exact_variants_and_share_home_slots(self):
+        commands = ['make check', 'make check', 'pwd', 'pwd', 'ls', 'ls',
+                    'git status', 'git diff --stat'] + [
+                        'git status -s', 'git diff --stat', 'git status', 'go test ./...',
+                        'git status', 'go build', 'date', 'hostname', 'whoami'] * 2
+        commands += ['git diff --cached', '^git status']
+        rows = self.nu(json.dumps(commands) + ' | each {|c| {command: $c, cwd: $env.PWD} }'
+                       ' | menu recommendations $env.PWD')
+        home = [r for r in rows if 'command' in r]
+        self.assertEqual([r['command'] for r in home[:2]], ['git diff --stat', 'go build'])
+        self.assertEqual([v['command'] for v in home[0]['variants']],
+                         ['git diff --cached', 'git diff --stat'])
+        self.assertEqual(len({r['group'] for r in home}), 8)
+        for label, expected in [('下一步', 2), ('最近', 3), ('常用', 3)]:
+            self.assertEqual(sum(label in r['label'] for r in home), expected)
+
+    def test_next_commands_require_repeated_valid_transitions(self):
+        db_path = self.base / 'history.sqlite3'
+        env = dict(self.env, NU_HISTORY_DATABASE=str(db_path))
+        here = str(self.root)
+        with sqlite3.connect(db_path) as db:
+            db.execute('CREATE TABLE history (id INTEGER PRIMARY KEY, command_line TEXT, '
+                       'cwd TEXT, session_id INTEGER, exit_status INTEGER)')
+            db.executemany('INSERT INTO history VALUES (NULL, ?, ?, ?, ?)', [
+                ('git status', here, 1, 0), ('git diff', here, 1, 0),
+                ('git status', here, 1, 0), ('git diff', here, 2, 0),
+                ('git status', here, 2, 0), ('git diff', here, 2, 1),
+                ('git status', here, 2, 0), ('pwd', '/elsewhere', 2, 0),
+                ('git diff', here, 2, 0), ('git status', here, 2, 0),
+                ('git status', here, 2, 0), ('git status', here, 2, 0),
+            ])
+        db.close()
+        self.assertFalse(any('下一步' in r['label'] for r in self.nu('menu actions', env=env)))
+
+    def global_history(self, rows):
+        (self.base / 'gamepad-global.nuon').write_text(json.dumps(
+            ['df -h', 'docker ps', 'pwd', 'git status', 'git diff', 'git diff --stat', 'git branch', 'ps']))
+        path = self.base / 'global.sqlite3'
+        with sqlite3.connect(path) as db:
+            db.execute('CREATE TABLE history (id INTEGER PRIMARY KEY, command_line TEXT, '
+                       'cwd TEXT, exit_status INTEGER)')
+            db.executemany('INSERT INTO history VALUES (NULL, ?, ?, ?)', rows)
+        db.close()
+        return dict(self.env, NU_HISTORY_DATABASE=str(path))
+
+    def test_global_recommendations_require_portable_successes_in_three_directories(self):
+        commands = ['df -h', 'docker ps', 'pwd', 'git status', 'git diff', 'git branch',
+                    'git diff /private/file', 'ls /tmp', 'df -h; rm -rf x', 'git push',
+                    'curl -H "Authorization: Bearer private"', 'docker ps | save file']
+        rows = [(cmd, cwd, 0) for cmd in commands for cwd in ['/a', '/b', '/c']]
+        rows += [('ps', '/a', 0)] * 5 + [('ps', '/b', 0), ('ps', '/c', 1), ('df -h', '/a', 0)]
+        env = self.global_history(rows)
+        items = self.nu('menu actions | where label =~ 全域 | get command', env=env)
+        self.assertEqual(items, ['df -h', 'git branch', 'git diff', 'pwd', 'docker ps'])
+
+    def test_prefix_filters_before_limit_and_before_global_grouping(self):
+        rows = [('git diff --cached', str(self.root), 0)] + [('unrelated', str(self.root), 0)] * 501
+        rows += [(cmd, cwd, 0) for cmd in ['git diff --stat', 'git diff', 'df -h', 'git diff private']
+                 for cwd in ['/a', '/b', '/c']]
+        env = self.global_history(rows)
+        results = self.nu("""
+            let narrow = (menu actions --prefix 'git diff --' | get label)
+            let wide = (menu actions --prefix 'git diff' | get label)
+            [$narrow $wide]
+        """, env=env)
+        self.assertEqual(results[0], ['git diff --cached  〔最近〕', 'git diff --stat  〔全域〕', '其他工具…'])
+        self.assertEqual(results[1], ['git diff --cached  〔最近〕', 'git diff  〔全域〕',
+                                     'git diff --stat  〔全域〕', '其他工具…'])
+
+    def test_prefix_native_rows_are_literal_and_more_contains_only_matches(self):
+        rows = self.nu("""1..13 | each {|i| {command: $"  cmd [%_] ($i)", cwd: $env.PWD} }
+            | append {command: 'cmd other', cwd: $env.PWD}
+            | menu recommendations $env.PWD --prefix 'cmd [%_]'""")
+        self.assertEqual(len(rows[:-1]), 8)
+        self.assertEqual(len(rows[-1]['ranked']), 13)
+        self.assertTrue(all(r['command'].startswith('  cmd [%_]') for r in rows[-1]['ranked']))
+
+    def test_global_slots_keep_local_variants_and_next_commands(self):
+        rows = [(cmd, cwd, 0) for cmd in ['df -h', 'docker ps', 'git diff']
+                for cwd in ['/a', '/b', '/c']]
+        cmds = ['a', 'b', 'a', 'b', 'c', 'd', 'e', 'f', 'git diff --cached', 'status', 'build',
+                'status', 'check', 'status', 'build', 'status', 'check', 'status']
+        env = self.global_history(rows + [(cmd, str(self.root), 0) for cmd in cmds])
+        labels = self.nu('let g = (menu global-commands); shell history-rows --here --recommendations '
+                         '| menu recommendations $env.PWD --global-items $g | get label', env=env)
+        self.assertEqual(sum('下一步' in label for label in labels), 2)
+        self.assertFalse(any('全域' in label for label in labels))
+        self.assertEqual(len(labels), 9)
+        self.assertIn('更多推薦…', labels)
+
+    def test_global_only_fills_remaining_capacity(self):
+        env = self.global_history([(cmd, cwd, 0) for cmd in ['df -h', 'docker ps', 'pwd', 'ps']
+                                   for cwd in ['/a', '/b', '/c']])
+        for local, expected in [(1, 4), (7, 1), (8, 0)]:
+            labels = self.nu(f'let g = (menu global-commands); 1..{local} | each {{|n| '
+                             '{command: $"local($n)", cwd: $env.PWD} } '
+                             '| menu recommendations $env.PWD --global-items $g | get label', env=env)
+            self.assertEqual(sum('全域' in label for label in labels), expected)
+            self.assertEqual(len(labels), local + expected)
+
+    def test_global_settings_are_live_exact_and_fail_closed(self):
+        env = self.global_history([(cmd, cwd, 0) for cmd in ['tool', 'tool --private']
+                                   for cwd in ['/a', '/b', '/c']])
+        result = self.nu("""
+            let file = ($env.GAMEPAD_CONFIG_DIR | path join gamepad-global.nuon)
+            '[tool]' | save -f $file
+            let initial = (menu global-commands | get command)
+            '[broken' | save -f $file
+            let invalid = (menu global-commands)
+            rm $file
+            [$initial $invalid (menu global-commands)]
+        """, env=env)
+        self.assertEqual(result, [['tool'], [], []])
+
+    def test_frequent_long_variant_uses_final_slot_and_preserves_more(self):
+        commands = ['tool --popular', 'tool --popular', 'tool --other', 'tool --bad', 'tool --bad',
+                    'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'tool --latest']
+        rows = self.nu(json.dumps(commands) + ' | each {|x| {command: $x, cwd: $env.PWD, '
+                       'exit_status: (if $x == "tool --bad" { 1 } else { 0 })} } | menu recommendations $env.PWD')
+        self.assertEqual(rows[0]['command'], 'tool --latest')
+        self.assertEqual(rows[7]['label'], 'tool --popular  〔常用參數〕')
+        self.assertEqual(rows[8]['action'], 'recommendations')
+        self.assertEqual(len({row['command'] for row in rows[:8]}), 8)
+
+    def test_next_commands_discount_old_transitions_and_suppress_weak_predictions(self):
+        pairs = [('run --old', 300)] * 4 + [('run --new', 0)] * 2
+        rows = self.nu('let now = ((date now | into int) // 1000000); ' + json.dumps(pairs) +
+                       ' | each {|pair| ["run" $pair.0] | each {|x| {command: $x, cwd: $env.PWD, '
+                       'started_ms: ($now - $pair.1 * 86400000)} } } | flatten '
+                       '| append {command: "run", cwd: $env.PWD} | menu recommendations $env.PWD')
+        self.assertEqual(rows[0]['command'], 'run --new')
+        self.assertIn('下一步', rows[0]['label'])
+        cmds = ['run', 'rare'] * 2 + ['run'] * 18
+        labels = self.nu(json.dumps(cmds) + ' | each {|x| {command: $x, cwd: $env.PWD} } '
+                         '| menu recommendations $env.PWD | get label')
+        self.assertFalse(any('下一步' in label for label in labels))
+
+    def test_next_commands_include_exactly_fifteen_percent(self):
+        # Equal weights for three matches out of 20 or 21 transitions.
+        for total in (20, 21):
+            cmds = ['run', 'rare'] * 3 + ['run'] * (total - 2)
+            labels = self.nu('let stamp = ((date now | into int) // 1000000 + 60000); '
+                             + json.dumps(cmds) + ' | each {|x| {command: $x, cwd: $env.PWD, '
+                             'started_ms: $stamp} } | menu recommendations $env.PWD | get label')
+            self.assertEqual(any('下一步' in label for label in labels), total == 20)
+
+    def test_global_cache_expires_and_query_limits_before_filtering(self):
+        rows = [('df -h', cwd, 0) for cwd in ['/a', '/b', '/c']]
+        rows += [('failed', '/a', 1)] * 2000
+        env = self.global_history(rows)
+        result = self.nu("""
+            let before = (menu global-commands)
+            open $env.NU_HISTORY_DATABASE | query db "DELETE FROM history WHERE exit_status = 1" | ignore
+            let cached = (menu global-commands)
+            $env.GAMEPAD_GLOBAL_CACHE.at = (date now) - 31sec
+            let refreshed = (menu global-commands | get command)
+            [$before $cached $refreshed]
+        """, env=env)
+        self.assertEqual(result, [[], [], ['df -h']])
+
     def test_recommendation_limits_and_ranked_list(self):
-        for height, git, recent, frequent in [(23, 0, 3, 1), (24, 0, 4, 2), (39, 3, 4, 2),
-                                             (40, 3, 5, 3), (60, 4, 3, 1)]:
+        for height, git, recent, frequent in [(23, 0, 3, 1), (24, 0, 5, 3), (39, 3, 5, 3),
+                                             (40, 3, 6, 4), (60, 4, 4, 2)]:
             with self.subTest(height=height, git=git):
                 rows = self.nu("""1..25 | each {|i| {command: $"tool($i)", cwd: $env.PWD} } | collect {|rows| $rows ++ $rows } | menu recommendations $env.PWD"""
                     + f" --height {height} --git-count {git}")

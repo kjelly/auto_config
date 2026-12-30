@@ -18,7 +18,10 @@ def "menu git-root" [directory?: path] {
 
 def "menu project-root" [] {
   let repository = (menu git-root)
-  if $repository != null { return $repository }
+  $repository | default { menu non-git-project-root }
+}
+
+def "menu non-git-project-root" [] {
   mut directory = $env.PWD
   loop {
     if ([go.mod nurfile justfile Justfile .justfile Makefile package.json] | any {|name|
@@ -62,8 +65,8 @@ def "menu project-items" [root: path] {
   $items
 }
 
-def "menu project-recent" [root: path] {
-  shell history-rows --project $root | menu history-items --project $root
+def "menu project-recent" [root: path, --probe] {
+  shell history-rows --project $root --recommendations=$probe | menu history-items --project $root
   | where command =~ '^\s*\^?(go|nur|just|make|npm|pnpm|yarn|bun|cargo)(\s|$)'
   | each {|row|
     {label: $row.label, command: (menu at $row.cwd $row.command)}
@@ -130,33 +133,24 @@ def "menu git-actions" [root: path] {
   let rows = ($status.stdout | lines)
   let staged = ($rows | where $it =~ '^[12u] [^.]' | length)
   let modified = ($rows | where $it =~ '^[12u] .[^.]' | length)
-  let untracked = ($rows | any {|row| $row =~ '^\? ' })
   let tracking = ($rows | parse -r '^# branch\.ab \+(?<ahead>\d+) -(?<behind>\d+)$')
   mut items = []
   if $modified > 0 {
-    $items ++= [{label: $"($modified) 個檔案已修改 → 看差異", command: (menu command git [-C $root diff --])}]
+    $items ++= [{shortcut: 'd', equivalents: ['git diff' 'git diff --'], label: $"($modified) 個檔案已修改 → 看差異", command: (menu command git [-C $root diff --])}]
   }
   if $staged > 0 {
-    $items ++= [{label: $"($staged) 個檔案已暫存 → 看已暫存的差異", command: (menu command git [-C $root diff --cached --])}]
-  }
-  if $modified > 0 or $untracked {
-    $items ++= [{label: '全部加入', command: (menu command git [-C $root add -A])}]
-  }
-  if $modified > 0 or $untracked or $staged > 0 {
-    $items ++= [{label: '全部加入並提交…', action: git_commit_all, root: $root}]
-  }
-  if $staged > 0 {
-    $items ++= [{label: '提交已暫存變更…', action: git_commit, root: $root}]
+    $items ++= [{shortcut: 's', equivalents: ['git diff --cached' 'git diff --staged' 'git diff --cached --'], label: $"($staged) 個檔案已暫存 → 看已暫存的差異", command: (menu command git [-C $root diff --cached --])}]
+    $items ++= [{shortcut: 'c', label: '提交已暫存變更…', action: git_commit, root: $root}]
   }
   for branch in $tracking {
     if $branch.ahead != '0' {
-      $items ++= [{label: $"推送（領先 ($branch.ahead)）", command: (menu command git [-C $root push])}]
+      $items ++= [{shortcut: 'u', equivalents: ['git push'], label: $"推送（領先 ($branch.ahead)）", command: (menu command git [-C $root push])}]
     }
     if $branch.behind != '0' {
-      $items ++= [{label: $"拉取（落後 ($branch.behind)）", command: (menu command git [-C $root pull --ff-only])}]
+      $items ++= [{shortcut: 'l', equivalents: ['git pull --ff-only'], label: $"拉取（落後 ($branch.behind)）", command: (menu command git [-C $root pull --ff-only])}]
     }
   }
-  $items | append {label: '切分支…', action: git_branches}
+  $items
 }
 
 def "menu git-items" [root: path] {
@@ -171,9 +165,9 @@ def "menu git-items" [root: path] {
   ] | each {|item|
     {label: $item.label, command: (menu command git ([--no-pager -C $root] ++ $item.args))}
   } | append [
-    {label: '選擇變更檔案，用 nvim 開啟', action: git_files}
+    (if (which nvim | is-not-empty) { {label: '選擇變更檔案，用 nvim 開啟', action: git_files} })
     {label: '選擇分支切換', action: git_branches}
-  ]
+  ] | compact
 }
 
 def "menu git-files" [root: path] {
@@ -223,7 +217,8 @@ def "menu tmux-items" [] {
 
 def "menu parent" [action: string] {
   match $action {
-    remove_favorite => { 'manage' }
+    remove_favorite | templates => { 'favorites' }
+    drafts | manage | bash => { 'command_tools' }
     frequent => { 'directories' }
     project_recent | project_nur | project_just | project_make => { 'project' }
     files_browser | files_project => { 'files' }

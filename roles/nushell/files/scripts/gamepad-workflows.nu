@@ -91,7 +91,41 @@ def "menu select-paths" [title: string, --kind: string = 'any', --single] {
 #   {name: b, label: '第二個檔案', kind: file}
 # ]}
 # Placeholders stand alone, without surrounding quotes. Values are Nu literals.
-# Kinds: file/directory/any, choice (choices: list<string>), history, clipboard.
+# Kinds: file/directory/any, choice (choices: list<string>), history, clipboard, numbers.
+const MENU_NUMBERS = '^[1-9][0-9]*( [1-9][0-9]*)*$'
+
+# Keyboard entry and a selectable digit pad share the same validation.
+def "menu numbers" [title: string] {
+  mut text = ''
+  mut notice = ''
+  loop {
+    let items = ([
+      {label: (if $text == '' { '鍵盤輸入編號（空格分隔）' } else { '確認編號' }), value: accept}
+    ] | append (1..10 | each {|i|
+      let digit = ($i mod 10 | into string)
+      {shortcut: $digit, label: $digit, value: $digit}
+    }) | append [
+      {label: '下一個編號', value: space}
+      {label: '刪除最後一字', value: delete}
+    ])
+    let choice = (menu pick $items $"($notice)($title) · ($text) · Enter 確認 · Esc 取消" --shortcuts tools)
+    if $choice.key != enter { return $choice }
+    $notice = ''
+    match $choice.item.value {
+      accept => {
+        let entered = if $text == '' { input '編號（空格分隔）> ' } else { $text }
+        let value = ($entered | str trim | str replace -ar ' + ' ' ')
+        if $value == '' { return {key: back} }
+        if $value =~ $MENU_NUMBERS { return {key: enter, paths: [$value]} }
+        $notice = '請輸入正整數 · '
+      }
+      space => { if $text =~ $MENU_NUMBERS { $text += ' ' } }
+      delete => { $text = ($text | str replace -r '.$' '') }
+      _ => { $text += $choice.item.value }
+    }
+  }
+}
+
 def "menu validate-template" [template: record] {
   let parameters = $template.parameters
   let names = ($parameters | get name)
@@ -100,7 +134,7 @@ def "menu validate-template" [template: record] {
     if ($parameter.name | describe) != string or ($parameter.name !~ '^[a-zA-Z_][a-zA-Z0-9_]*$') {
       error make {msg: '範本欄位名稱只能包含英文字母、數字與底線。'}
     }
-    if $parameter.kind not-in [file directory any choice history clipboard] { error make {msg: '不支援的範本欄位類型。'} }
+    if $parameter.kind not-in [file directory any choice history clipboard numbers] { error make {msg: '不支援的範本欄位類型。'} }
     let pattern = ('(^|\s)\{\{' + $parameter.name + '\}\}(\s|$)')
     if $template.command !~ $pattern { error make {msg: $"欄位 ($parameter.name) 必須是未加引號的獨立 {{name}} 參數。"} }
     if $parameter.kind == choice {
@@ -125,15 +159,32 @@ def "menu render-template" [template: record, values: record] {
   $output = ($chunks | enumerate | each {|chunk|
     if $chunk.index < ($matches | length) {
       let name = ($matches | get $chunk.index | get name)
-      $chunk.item + (($values | get $name) | to nuon)
+      let value = ($values | get $name)
+      let parameter = ($parameters | where name == $name | first)
+      if $parameter.kind == numbers {
+        if ($value | describe) != string or $value !~ $MENU_NUMBERS {
+          error make {msg: '編號必須是以空格分隔的正整數。'}
+        }
+        $chunk.item + $value
+      } else { $chunk.item + ($value | to nuon) }
     } else { $chunk.item }
   } | str join '')
   $output
 }
 
+def "menu personal-templates" [] {
+  menu local-list gamepad-templates.nuon | each {|item|
+    try {
+      if ($item.label | describe) != string or ($item.command | describe) != string { return null }
+      if ($item.parameters | is-empty) { return null }
+      menu validate-template $item
+      $item | select label command parameters
+    } catch { null }
+  }
+}
+
 def "menu template-items" [] {
-  menu favorites | where {|item| ($item.parameters? | default [] | is-not-empty) }
-  | append [
+  menu personal-templates | append [
     {label: '比較兩個檔案', command: '^diff -- {{left}} {{right}}', parameters: [
       {name: left, label: '第一個檔案', kind: file}
       {name: right, label: '第二個檔案', kind: file}
@@ -157,6 +208,7 @@ def "menu fill-template" [template: record] {
     let parameter = ($parameters | get $index)
     let title = $"($template.label) · ($index + 1)/($parameters | length)：($parameter.label? | default $parameter.name)"
     let result = (match $parameter.kind {
+      numbers => { menu numbers $title }
       file | directory | any => { menu select-paths $title --kind $parameter.kind --single }
       choice => {
         let choice = (menu choose ($parameter.choices | each {|value| {label: $value, value: $value} }) $title)
@@ -184,9 +236,10 @@ def "menu fill-template" [template: record] {
   {key: enter, command: (menu render-template $template $values)}
 }
 
-def "menu templates-menu" [] {
+def "menu templates-menu" [matches?: list<record>] {
+  let items = ($matches | default { menu template-items })
   loop {
-    let selected = (menu choose (menu template-items) '參數化收藏')
+    let selected = (menu choose $items '參數化收藏')
     if $selected.key in [back cancel] { return $selected }
     let filled = (menu fill-template $selected.item)
     if $filled.key != back { return $filled }
@@ -271,9 +324,9 @@ def "menu history-program-items" [] {
   | each {|group| {label: $"($group.program)（($group.rows | length) 筆）", program: $group.program} }
 }
 
-def "menu history-program-menu" [] {
-  mut here = true
-  mut status = 'all'
+def "menu history-program-menu" [--global, --initial-status: string = 'all'] {
+  mut here = not $global
+  mut status = $initial_status
   mut program: any = null
   loop {
     let rows = (menu history-data --here=$here --status $status)

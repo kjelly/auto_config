@@ -94,11 +94,15 @@ class ShellReplTests(unittest.TestCase):
         self.assertIn('ordinary-file', self.state()['buffer'])
         self.assertNotIn(b'Error:', self.output)
 
+    def select_command_tool(self, label):
+        gamepad_test.select_tool(self, self.send(b'\x1b'), '命令列工具')
+        gamepad_test.select_label(self, label)
+
     def test_continuous_edit_works_with_full_config_and_nushell_shell_env(self):
         self.send('print alpha beta')
-        gamepad_test.select_tool(self, self.send(b'\x1b'), '管理收藏與命令列')  # Management.
-        self.send(b'\x1b[B' * 6)
-        self.send(b'\r\r', 0.8)
+        self.select_command_tool('游標與文字編輯')
+        gamepad_test.select_label(self, '刪除前一個詞')
+        self.send(b'\r', 0.8)
         self.send(b'\x1b', 0.4)
         self.assertEqual(self.state()['buffer'], 'print ')
         self.assertNotIn(b'Error:', self.output)
@@ -118,7 +122,7 @@ class ShellReplTests(unittest.TestCase):
     def test_bash_menu_runs_with_full_config_and_returns_to_same_nu(self):
         marker = self.base / 'bash full-config result'
         self.send('printf "%s" "$(printf bash-value)" > ' + json.dumps(str(marker)))
-        gamepad_test.select_tool(self, self.send(b'\x1b'), '用 Bash')  # Bash.
+        self.select_command_tool('用 Bash')
         self.assertTrue(self.state()['buffer'].startswith('^bash '))
         self.assertFalse(marker.exists())
         self.send(b'\r', 0.35)
@@ -130,10 +134,10 @@ class ShellReplTests(unittest.TestCase):
         self.send('print draft中文')
         self.send(b'\x1b[D' * 2)
         before = self.state()
-        gamepad_test.select_tool(self, self.send(b'\x1b'), '命令草稿')  # Drafts.
+        self.select_command_tool('命令草稿')
         self.send(b'\r', 0.35)
         self.assertEqual(self.state()['buffer'], '')
-        gamepad_test.select_tool(self, self.send(b'\x1b'), '命令草稿')  # Drafts.
+        self.select_command_tool('命令草稿')
         self.send(b'\x1b[B\r', 0.35)
         self.send(b'\r', 0.35)
         after = self.state()

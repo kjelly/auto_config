@@ -62,7 +62,9 @@ def "menu native-pick" [items: list<record>, title: string, --fuzzy, --browse, -
     {label: '切換範圍：目前目錄', result: {key: left, query: ''}}
     {label: '切換範圍：全域', result: {key: right, query: ''}}
     {label: '切換狀態：全部／成功／失敗', result: {key: tab, query: ''}}
-  ] } else { [] }) | append (if $file_controls { [
+  ] } else { [] }) | append (if $history_controls and $fuzzy {
+    [{label: '依程式篩選', result: {key: programs, query: ''}}]
+  } else { [] }) | append (if $file_controls { [
     {label: '切換搜尋模式：目錄瀏覽／專案搜尋', result: {key: tab, query: ''}}
   ] } else { [] }))
   let labels = ($rows | get label | each {|label|
@@ -76,16 +78,38 @@ def "menu native-pick" [items: list<record>, title: string, --fuzzy, --browse, -
   $rows | get $index | get result
 }
 
+# Home reserves letters for fixed actions. Full lists use 1..9, 0, a..z.
+# Only these non-search menus opt in. Labels and user data never become bindings.
+def "menu shortcuts" [items: list<record>, mode: string] {
+  let keys = (match $mode {
+    list => '1234567890abcdefghijklmnopqrstuvwxyz'
+    home => '1234567890r'
+    _ => ''
+  } | split chars)
+  if $mode == tools { return ($items | each {|item| $item.shortcut? | default '' }) }
+  $items | take 36 | enumerate | each {|row|
+    if $mode == list { $keys | get $row.index } else {
+      $row.item.shortcut? | default ($keys | get -o $row.index | default '')
+    }
+  }
+}
+
 # Select by original index so display sanitization never changes stored values.
 # fzf's backward-eof distinguishes deletion from Back and retains search text.
-def "menu pick" [items: list<record>, title: string, --browse, --fuzzy, --history-controls, --path-controls, --file-controls, --query: string = '', --editor-state: path, --variants] {
+def "menu pick" [items: list<record>, title: string, --browse, --fuzzy, --history-controls, --path-controls, --file-controls, --query: string = '', --editor-state: path, --variants, --shortcuts: string = ''] {
   if not (menu has-fzf) {
     return (menu native-pick $items $title --browse=$browse --fuzzy=$fuzzy --history-controls=$history_controls --path-controls=$path_controls --file-controls=$file_controls)
   }
   if ($items | is-empty) and (not $fuzzy) and (not $history_controls) and (not $file_controls) { return {key: back} }
+  let keys = if $shortcuts == '' or $fuzzy { [] } else { menu shortcuts $items $shortcuts }
+  let direct = ($keys | enumerate | where item =~ '^[0-9a-z]$' | each {|entry|
+    $"($entry.item):print\(pick-($entry.index)\)+accept"
+  } | str join ',')
+  let hints = ($keys | each {|key| if $key == '' { '' } else { $"[($key)] " } })
   let rows = ($items | enumerate | each {|row|
+    let hint = if $row.index < ($hints | length) { $hints | get $row.index } else { '' }
     let label = ($row.item.label | ansi strip | str replace --all --regex '[\x00-\x1f\x7f]' ' ')
-    $"($row.index)(char tab)($label)"
+    $"($row.index)(char tab)($hint)($label)"
   } | str join (char newline))
   # print(key)+accept returns the event even with no matches (exit status 1).
   # Do not use --expect=backspace: it would intercept the key before deletion.
@@ -109,7 +133,8 @@ def "menu pick" [items: list<record>, title: string, --browse, --fuzzy, --histor
   } else { 'home:first,end:last' })
   let bindings = ([
     'enter:print(enter)+accept,shift-tab:up,page-up:page-up,page-down:page-down'
-    $navigation $back $endpoints
+    $navigation $back $endpoints $direct
+    (if $history_controls and $fuzzy { 'ctrl-p:print(programs)+accept' } else { '' })
     (if $variants { 'right:print(right)+accept' } else { '' })
     (if $file_controls { 'tab:print(tab)+accept' } else { '' })
     (if $path_controls { 'space:print(toggle)+accept' } else { '' })
@@ -138,7 +163,7 @@ def "menu pick" [items: list<record>, title: string, --browse, --fuzzy, --histor
   if $key == backspace { return {key: back} }
   # fzf exits with status 1 when scope changes with no matches. Keep the query
   # and honor the key even when there is no selected row (or no local history).
-  if $history_controls and ($key in [left right tab]) {
+  if $history_controls and ($key in [left right tab programs]) {
     return {key: $key, query: ($output | get 0)}
   }
   # Mode switches must work with an empty project or a query with no matches.
@@ -148,6 +173,11 @@ def "menu pick" [items: list<record>, title: string, --browse, --fuzzy, --histor
   }
   if $result.exit_code in [1 130] { return {key: cancel} }
   if $result.exit_code != 0 { error make {msg: $"fzf: ($result.stderr | str trim)"} }
+  # A shortcut selects its own original row, independent of the highlighted row.
+  if $key =~ '^pick-[0-9]+$' {
+    let index = ($key | str substring 5.. | into int)
+    return {key: enter, item: ($items | get $index), index: $index}
+  }
   let index = ($output | get 2 | split row (char tab) | get 0 | into int)
   let selected = {key: $key, item: ($items | get $index), index: $index}
   if $file_controls { $selected | insert query ($output | get 0) } else { $selected }
@@ -374,12 +404,25 @@ def "menu snippet-items" [buffer: string, cursor: int] {
   | uniq-by snippet
 }
 
+# Keep trailing spaces significant: "git " must not match "gitk".
+def "menu input-prefix" [buffer: string, cursor: int] {
+  $buffer | split chars --grapheme-clusters | take $cursor | str join '' | str trim --left
+}
+
 def "menu snippets" [] {
   let buffer = (commandline)
   let cursor = (commandline get-cursor)
-  let prefix = ($buffer | split chars --grapheme-clusters | take $cursor | str join '' | str trim --left)
+  let prefix = (menu input-prefix $buffer $cursor)
   if ($prefix | str trim | is-empty) { return [] }
   shell history-rows --prefix $prefix | menu snippet-items $buffer $cursor
+}
+
+# Personal settings are data, outside the deployed scripts. Fail closed when absent.
+def "menu local-list" [filename: string] {
+  let file = ($env.GAMEPAD_CONFIG_DIR? | default $nu.default-config-dir | path join $filename)
+  if not ($file | path exists) { return [] }
+  let items = (try { open --raw $file | from nuon } catch { [] })
+  if ($items | describe) =~ '^(list|table)' { $items } else { [] }
 }
 
 source gamepad-tools.nu
@@ -422,7 +465,7 @@ def "menu bash-command" [text: string] {
   menu command bash [--noprofile --norc -c $text]
 }
 
-def "menu git-commit" [root: path, all: bool] {
+def "menu git-commit" [root: path] {
   let model = (menu ai commit-model)
   let recent = (^git -C $root log -15 '--format=%s' | complete)
   mut options = [{label: '留空，自己填寫', source: empty}]
@@ -445,10 +488,9 @@ def "menu git-commit" [root: path, all: bool] {
         if $pick.key == back { continue }
         $pick.item.label
       }
-      ai => { menu ai subject $model $root $all }
+      ai => { menu ai subject $model $root }
     })
-    let prefix = (if $all { (menu command git [-C $root add -A]) + '; ' } else { '' })
-    let command = $prefix + (menu command git [-C $root commit -m $subject])
+    let command = (menu command git [-C $root commit -m $subject])
     if $source == ai {
       let preview = (menu ai preview $command $subject)
       if $preview.key == cancel { return $preview }
@@ -477,7 +519,8 @@ def --env "menu run" [initial_action: string] {
     if $action == main and $in_tools { $action = 'more' }
     if $action == main {
       let title = (if (menu has-fzf) { $"($notice)命令選單：↑↓ / Tab 選擇 · → 展開參數 · Enter 選取 · ← / Esc 關閉(char newline)(menu navigation-hint)" } else { $"($notice)命令選單：" })
-      let selected = (menu pick-actions (menu actions) $title)
+      let prefix = (menu input-prefix (commandline) (commandline get-cursor))
+      let selected = (menu pick-actions (menu actions --prefix $prefix) $title)
       if $selected.key in [cancel back] { return }
       if $selected.item.command? != null {
         menu replace $selected.item.command
@@ -485,9 +528,9 @@ def --env "menu run" [initial_action: string] {
       }
       $action = $selected.item.action
       $notice = ''
-      if $action in [git_commit git_commit_all] {
+      if $action == git_commit {
         let result = (try {
-          menu git-commit $selected.item.root ($action == git_commit_all)
+          menu git-commit $selected.item.root
         } catch {|err| {key: back, notice: (menu ai clean $err.msg)} })
         if $result.key == cancel { return }
         if $result.key == enter {
@@ -503,11 +546,11 @@ def --env "menu run" [initial_action: string] {
     if $action == manage {
       let selected = (menu manage-pick)
       if $selected.key == cancel { return }
-      if $selected.key == back { $action = 'main'; continue }
+      if $selected.key == back { $action = (menu parent $action); continue }
       $action = $selected.item.action
       continue
     }
-    if $action in [insert_paths templates clipboard history_programs drafts tasks ai] {
+    if $action in [insert_paths templates clipboard drafts tasks ai] {
       let is_ai = ($action == ai)
       let result = (try {
         match $action {
@@ -522,11 +565,6 @@ def --env "menu run" [initial_action: string] {
             $filled
           }
           clipboard => { menu clipboard-menu }
-          history_programs => {
-            let selected = (menu history-program-menu)
-            if $selected.key == enter { menu replace $selected.command }
-            $selected
-          }
           drafts => { menu drafts-menu }
           tasks => { menu tasks-menu }
           ai => { menu ai-menu }
@@ -536,7 +574,7 @@ def --env "menu run" [initial_action: string] {
       })
       if $result.key != back { return }
       $notice = ($result.notice? | default '') + (char newline)
-      $action = 'main'
+      $action = (menu parent $action)
       continue
     }
     if $action == clear {
@@ -556,12 +594,12 @@ def --env "menu run" [initial_action: string] {
       let text = (commandline)
       if ($text | str trim | is-empty) {
         $notice = $"請先將要用 Bash 執行的文字貼入命令列。(char newline)"
-        $action = 'main'
+        $action = (menu parent $action)
         continue
       }
       if (which bash | is-empty) {
         $notice = $"找不到 Bash；請確認 bash 在 PATH 中。(char newline)"
-        $action = 'main'
+        $action = (menu parent $action)
         continue
       }
       menu replace (menu bash-command $text)
@@ -599,7 +637,9 @@ def --env "menu run" [initial_action: string] {
       $root = (menu project-root)
     }
     let items = (match $action {
-      favorites | remove_favorite => { menu favorites }
+      favorites => { menu favorite-actions }
+      remove_favorite => { menu favorites }
+      command_tools => { menu command-tools }
       history_here => { menu history-data --here --status $history_status }
       history_all => { menu history-data --status $history_status }
       snippets => { menu snippets }
@@ -620,7 +660,7 @@ def --env "menu run" [initial_action: string] {
       git_files => { menu git-files $root }
       git_branches => { menu git-branches $root }
       tmux => { menu tmux-items }
-      more => { menu more-actions }
+      more => { menu more-actions --buffer (commandline) }
     })
     let is_history = ($action in [history_here history_all])
     let is_files = ($action in [files_browser files_project])
@@ -632,7 +672,7 @@ def --env "menu run" [initial_action: string] {
       continue
     }
     let fuzzy = ($is_history or ($action in [snippets files_project git_files git_branches project_recent tmux]))
-    let context = (if $action == snippets {
+    let context = (if $action == command_tools { '命令列工具 · ' } else if $action == favorites { '收藏命令 · ' } else if $action == snippets {
       $"插入歷史片段：依游標前文字比對 · 目前目錄優先(char newline)"
     } else if $action =~ '^(project|git|files_project)' { $"專案：($root)(char newline)" } else { '' })
     let title = (if not (menu has-fzf) {
@@ -656,20 +696,27 @@ def --env "menu run" [initial_action: string] {
     } else if $is_history {
       let scope = (if $action == history_here { '目前目錄' } else { '全域' })
       let status = (match $history_status { success => { '成功' }, failed => { '失敗或中斷' }, _ => { '全部' } })
-      $"歷史：($scope) / ($status) · ← 目前目錄 / → 全域 · Tab 切換狀態(char newline)輸入文字模糊搜尋 · ↑↓ 選擇 · Enter 確認 · Backspace 刪字／空白返回 · Esc 關閉"
+      $"歷史：($scope) / ($status) · ← 目前目錄 / → 全域 · Tab 切換狀態(char newline)Ctrl-P 或目前目錄再按 ← 依程式篩選(char newline)輸入文字模糊搜尋 · ↑↓ 選擇 · Enter 確認 · Backspace 刪字／空白返回 · Esc 關閉"
     } else if $fuzzy {
       $"($context)($notice)輸入文字搜尋 · ↑↓ / Tab 選擇 · Enter 確認 · Backspace 刪字／空白返回 · Esc 關閉"
     } else {
       $"($context)($notice)↑↓ / Tab 選擇 · → / Enter 確認 · ← / Backspace 返回上一層 · Esc 關閉"
     })
     let header = $"($title)(char newline)(menu navigation-hint --fuzzy=$fuzzy --browse=($action in [directories files_browser]))"
-    let selected = (menu pick $items $header --browse=($action in [directories files_browser]) --fuzzy=$fuzzy --history-controls=$is_history --file-controls=$is_files --query (if $is_history { $history_query } else if $action == files_project { $file_query } else { '' }))
+    let selected = (menu pick $items $header --shortcuts (if $action in [more favorites command_tools] { 'tools' } else { '' }) --browse=($action in [directories files_browser]) --fuzzy=$fuzzy --history-controls=$is_history --file-controls=$is_files --query (if $is_history { $history_query } else if $action == files_project { $file_query } else { '' }))
     if $selected.key == cancel { return }
     $notice = ''
     if $is_files and ($selected.key == tab) {
       if $action == files_project { $file_query = $selected.query }
       $action = (if $action == files_browser { 'files_project' } else { 'files_browser' })
       continue
+    }
+    if $is_history and ($selected.key == programs or ($action == history_here and $selected.key == left and (menu has-fzf))) {
+      $history_query = $selected.query
+      let choice = (menu history-program-menu --global=($action == history_all) --initial-status $history_status)
+      if $choice.key == back { continue }
+      if $choice.key == enter { menu replace $choice.command }
+      return
     }
     if $is_history and ($selected.key in [left right tab]) {
       $history_query = $selected.query
@@ -686,8 +733,6 @@ def --env "menu run" [initial_action: string] {
       if $action == files_project { $file_query = '' }
       if ($action in [directories files_browser]) and ($directory != ($directory | path dirname)) {
         $directory = ($directory | path dirname)
-      } else if $action == git_branches and not $in_tools {
-        $action = 'main'
       } else { $action = (menu parent $action) }
       continue
     }
@@ -719,7 +764,7 @@ def --env "menu run" [initial_action: string] {
     }
     if $action == remove_favorite {
       $items | drop nth $selected.index | save --force $env.GAMEPAD_FAVORITES_FILE
-      $action = 'manage'
+      $action = 'favorites'
       continue
     }
     if $action == snippets {
@@ -753,18 +798,24 @@ def "menu pick-actions" [home: list<record>, title: string] {
   loop {
     let main = ($expanded | is-empty)
     let selected = if $main {
-      menu pick $home $title --variants
+      menu pick $home $title --variants --shortcuts home
     } else {
-      menu pick $expanded '更多推薦 · 依分數排序 · → 展開參數 · Enter 選取 · ← 返回' --variants
+      menu pick $expanded '更多推薦 · 依分數排序 · → 展開參數 · Enter 選取 · ← 返回' --variants --shortcuts list
     }
     if $selected.key == back and not $main { $expanded = []; continue }
     if $selected.key in [cancel back] { return $selected }
+    if $selected.item.action? == matching_templates {
+      let filled = (menu templates-menu $selected.item.templates)
+      if $filled.key == back { continue }
+      if $filled.key == cancel { return $filled }
+      return {key: enter, item: {command: $filled.command}}
+    }
     if $selected.item.action? == recommendations {
       $expanded = $selected.item.ranked
       continue
     }
     if $selected.key == right and ($selected.item.variants? | default [] | length) > 1 {
-      let choice = (menu pick $selected.item.variants $"($selected.item.group) 其他參數 · ← 返回 · Enter 選取")
+      let choice = (menu pick $selected.item.variants $"($selected.item.group) 其他參數 · ← 返回 · Enter 選取" --shortcuts list)
       if $choice.key == back { continue }
       return $choice
     }
@@ -778,19 +829,138 @@ def "menu recommendation-label" [item: record, section: string] {
   $item | insert label $"($item.command)  〔($section)〕($suffix)"
 }
 
-def "menu recommendations" [project: path, --here, --height: int = 24, --git-count: int = 0] {
+# Rows are newest first. A gap in SQLite IDs means the project filter
+# skipped intervening commands. Never learn a transition across that gap.
+def "menu next-commands" [rows: list<record>, groups: list<record>] {
+  let current = $rows.0.group
   let now = ((date now | into int) // 1_000_000)
-  let prefix = $"($project | str trim -r -c '/')/"
+  let pairs = ($rows | where group == $current and position > 0 | each {|before|
+    let after = ($rows | get ($before.position - 1))
+    if $before.cwd != $after.cwd or $before.session_id? != $after.session_id? { return null }
+    if $before.id? != null and $after.id? != ($before.id + 1) { return null }
+    # Halve the weight after a month, or 100 entries on older databases.
+    let age = if $after.started_ms? != null {
+      ([0 ($now - $after.started_ms)] | math max) / 2592000000
+    } else { $after.position / 100 }
+    $after | insert weight (1 / (1 + $age)) | insert repeated ($after.command == $before.command)
+  })
+  if ($pairs | length) < 2 { return [] }
+  # Include failures and repeats in the denominator, never as predictions.
+  let total = ($pairs | get weight | math sum)
+  $pairs | where {|r| not $r.repeated and $r.command != $rows.0.command and ($r.exit_status? | default 0) == 0 }
+  | group-by command --to-table | where {|g| ($g.items | length) >= 2 }
+  | each {|g|
+    let share = ($g.items | get weight | math sum) / $total
+    if $share < 0.15 { return null }
+    {rank: (0 - $share), position: $g.items.0.position, group: $g.items.0.group, command: $g.command}
+  } | sort-by rank position | uniq-by group
+  | each {|match|
+    let group = ($groups | where group == $match.group | get -o 0)
+    if $group != null and ($match.command in ($group.variants | get command)) {
+      $group | update command $match.command
+    }
+  } | take 2
+}
+
+def --env "menu global-commands" [] {
+  let database = (shell history-database)
+  if $database == null or not ($database | path exists) { return [] }
+  let allowed = (menu local-list gamepad-global.nuon)
+  if ($allowed | is-empty) or ($allowed | any {|cmd| ($cmd | describe) != string or $cmd =~ '[[:cntrl:]]' }) { return [] }
+  let cache = $env.GAMEPAD_GLOBAL_CACHE?
+  let now = (date now)
+  if $cache.database? == $database and $cache.allowed? == $allowed and $cache.at <= $now and $now - $cache.at < 30sec {
+    return $cache.items
+  }
+  let items = (try {
+    shell global-usage $database | where command in $allowed
+    | each {|row|
+      let variant = {label: $row.command, command: $row.command}
+      menu command-group $row.command | merge {command: $row.command, variants: [$variant]}
+    }
+  } catch { return [] })
+  $env.GAMEPAD_GLOBAL_CACHE = {database: $database, allowed: $allowed, at: $now, items: $items}
+  $items
+}
+
+# Respect the same two-groups-per-program limit as local recommendations.
+def "menu global-picks" [items: list<record>, local: list<record>, limit: int, --expanded] {
+  mut picks = []
+  for item in $items {
+    if ($local | any {|g| $g.group == $item.group }) { continue }
+    let used = ($local | where program == $item.program | length)
+    if not $expanded and $used + ($picks | where program == $item.program | length) >= 2 { continue }
+    $picks = ($picks | append (menu recommendation-label $item 全域))
+    if ($picks | length) == $limit { break }
+  }
+  $picks
+}
+
+# Promote one alternative per program, retaining → for every spelling.
+def "menu frequent-variants" [rows: list<record>, home: list<record>] {
+  let singles = ($home | group-by program --to-table
+    | where {|g| ($g.items | length) == 1 and ($g.items.0.variants | length) > 1 }
+    | each {|g| $g.items.0.group })
+  if ($singles | is-empty) { return [] }
+  let shown = ($home | get command)
+  $rows | where {|r| ($r.group in $singles and $r.command not-in $shown
+    and ($r.exit_status? | default 0) == 0 and ($r.command | str length) >= 12) }
+  | group-by command --to-table | where {|g| ($g.items | length) >= 2 }
+  | each {|g|
+    let row = $g.items.0
+    let score = ($g.items | length) / (1 + $row.position / 50)
+    {rank: (0 - $score), program: $row.program, group: $row.group, command: $g.command}
+  } | sort-by rank | uniq-by program | take 2
+  | each {|item|
+    {command: $item.command, group: $item.group,
+      program: $item.program, variants: [], label: $"($item.command)  〔常用參數〕"}
+  }
+}
+
+def "menu recommendations" [
+  project: path, --here, --height: int = 24, --git-count: int = 0,
+  --global-items: list<record> = [], --prefix: string = '', --exclude: list<string> = []
+] {
+  let now = ((date now | into int) // 1_000_000)
+  let child = $"($project | str trim -r -c '/')/"
+  let expanded = $prefix != ''
+  let portable = if $expanded {
+    $global_items | where {|item| $item.command | str starts-with $prefix } | update group {|item| $item.command }
+  } else {
+    $global_items | uniq-by group
+  }
   let rows = ($in | reverse | where {|row|
     let cwd = ($row.cwd? | default '')
-    let text = ($row.command | str trim)
-    ($cwd == $project or (not $here and ($cwd | str starts-with $prefix))) and $text != '' and $text !~ $MENU_LAUNCHER
+    let text = ($row.command | str trim --left)
+    ($cwd == $project or (not $here and ($cwd | str starts-with $child))) and (
+      $text != '' and ($text | str starts-with $prefix) and ($text | str trim --right) !~ $MENU_LAUNCHER
+    )
   } | take 500 | enumerate | each {|entry|
     let row = $entry.item
-    $row | merge (menu command-group $row.command) | insert position $entry.index
+    let key = if $expanded {
+      {group: ($row.command | str trim --left), program: (menu history-program $row.command)}
+    } else { menu command-group $row.command }
+    $row | merge $key | insert position $entry.index
   })
-  if ($rows | is-empty) { return [] }
-  let groups = ($rows | group-by group --to-table | each {|g|
+  let limits = if $height < 24 {
+    {最近: 3, 常用: 1}
+  } else if $git_count >= 4 {
+    {最近: 4, 常用: 2}
+  } else if $height >= 40 {
+    {最近: 6, 常用: 4}
+  } else {
+    {最近: 5, 常用: 3}
+  }
+  let capacity = $limits.最近 + $limits.常用
+  # Keep the full sequence for next-command prediction, even if the most
+  # recent command is already represented by a Git action.
+  let eligible = if ($exclude | is-empty) { $rows } else {
+    $rows | where {|row| ($row.command | str trim | str replace -r '^\^git ' 'git ') not-in $exclude }
+  }
+  if ($eligible | is-empty) {
+    return (menu global-picks $portable [] $capacity --expanded=$expanded)
+  }
+  let groups = ($eligible | group-by group --to-table | each {|g|
     let latest = $g.items.0
     let known = ($g.items | where {|r| $r.exit_status? != null })
     let success = if ($known | is-empty) { 0.5 } else {
@@ -807,19 +977,15 @@ def "menu recommendations" [project: path, --here, --height: int = 24, --git-cou
       position: $latest.position, count: $count, score: $score,
       variants: ($g.items | uniq-by command | each {|r| {label: $r.command, command: $r.command} })}
   })
-  let limits = if $height < 24 or $git_count >= 4 {
-    {最近: 3, 常用: 1}
-  } else if $height >= 40 {
-    {最近: 5, 常用: 3}
-  } else {
-    {最近: 4, 常用: 2}
-  }
   let ranked = ($groups | sort-by score --reverse)
-  mut picks = []
+  # Prefix filtering removes intervening commands, so adjacency is meaningless.
+  let next = if $expanded { [] } else { menu next-commands $rows $groups }
+  mut picks = ($next | each {|item| menu recommendation-label $item '下一步' })
+  let remaining = ($limits | update 最近 ($limits.最近 - ($next | length)))
   # Fill unused frequent slots with recent groups when history is sparse.
   for section in [最近 常用 補足] {
-    let limit = if $section == 補足 { $limits.最近 + $limits.常用 - ($picks | length) } else { $limits | get $section }
-    if $limit == 0 { break }
+    let limit = if $section == 補足 { $capacity - ($picks | length) } else { $remaining | get $section }
+    if $limit == 0 { continue }
     let candidates = if $section != 常用 {
       $groups | sort-by position
     } else {
@@ -829,13 +995,29 @@ def "menu recommendations" [project: path, --here, --height: int = 24, --git-cou
     for item in $candidates {
       let chosen = $picks
       if ($chosen | any {|p| $p.group == $item.group }) { continue }
-      if ($chosen | where program == $item.program | length) >= 2 { continue }
+      if not $expanded and ($chosen | where program == $item.program | length) >= 2 { continue }
       $picks = ($picks | append (menu recommendation-label $item (if $section == 常用 { '常用' } else { '最近' })))
       $added += 1
       if $added == $limit { break }
     }
   }
-  if ($groups | length) > ($picks | length) {
+  # Reserve the final slot for a proven long variant when one is available.
+  # Keep at least one slot per selected group when there is spare capacity.
+  if not $expanded {
+    let base = ($picks | take ($capacity - 1))
+    let extras = (menu frequent-variants $eligible $base)
+    if ($extras | is-not-empty) {
+      $picks = ($base | append ($extras | take ($capacity - ($base | length))))
+    }
+  }
+  let more = ($groups | length) > ($picks | uniq-by group | length)
+  let free = $capacity - ($picks | length)
+  if $free > 0 {
+    let local = ($groups | append ($picks | where {|item| ($item.variants | is-empty) }))
+    let global = (menu global-picks $portable $local $free --expanded=$expanded)
+    $picks = ($picks | append $global)
+  }
+  if $more {
     # Rank all groups independently of the homepage diversity cap.
     let top = ($ranked | take 20 | each {|item| menu recommendation-label $item $"($item.count) 次" })
     $picks = ($picks | append {label: '更多推薦…', action: recommendations, ranked: $top})
@@ -843,45 +1025,82 @@ def "menu recommendations" [project: path, --here, --height: int = 24, --git-cou
   $picks
 }
 
-def "menu actions" [] {
+def --env "menu actions" [--prefix: string = ''] {
   let root = (menu git-root)
   let project = ($root | default $env.PWD)
-  let git = if $root == null { [] } else { menu git-actions $root }
+  let git = if $root != null and ($prefix == '' or $prefix =~ '^\^?git(\s|$)') {
+    menu git-actions $root
+  } else { [] }
+  # Keep argument-specific history, but show equivalent Git shortcuts only once.
+  let excluded = ($git | where {|item| $item.command? != null }
+    | each {|item| $item.equivalents | append $item.command } | flatten)
   let height = (try { (term size).rows } catch { 24 })
-  let recent = (shell history-rows --project $project --here=($root == null) --recommendations
-    | menu recommendations $project --here=($root == null) --height $height --git-count ($git | length))
-  let items = ($recent | append $git)
-  if ($items | is-empty) { return (menu more-actions) }
-  $items | append {label: '其他工具…', action: more}
+  let global = (menu global-commands | where command not-in $excluded)
+  let recent = (shell history-rows --project $project --here=($root == null) --recommendations --prefix $prefix
+    | menu recommendations $project --here=($root == null) --height $height --git-count ($git | length) --global-items $global --prefix $prefix --exclude $excluded)
+  # Offer only templates relevant to a typed program or a visible recommendation.
+  let templates = (menu personal-templates | where {|item|
+    let lead = ($item.command | split row '{{' | first | str trim)
+    if $prefix != '' {
+      ($prefix == (menu history-program $lead) or ($prefix | str contains ' ')) and ($item.command | str starts-with $prefix)
+    } else {
+      $recent | any {|r| $r.command? == $lead or (($r.command? | default '') | str starts-with ($lead + ' ')) }
+    }
+  })
+  mut items = ($recent | append $git)
+  if ($templates | is-not-empty) {
+    $items ++= [{shortcut: 't', label: '重新填寫參數…', action: matching_templates, templates: $templates}]
+  }
+  if ($items | is-empty) {
+    return (menu more-actions --buffer (try { commandline } catch { $prefix }))
+  }
+  $items | append {shortcut: 'm', label: '其他工具…', action: more}
 }
 
-def "menu more-actions" [] {
+def "menu more-actions" [--buffer: string = ''] {
+  let repo = (menu git-root)
+  let root = ($repo | default { menu non-git-project-root })
+  let project = ((menu project-items $root | length) > 1 or (menu project-recent $root --probe | is-not-empty))
+  let tmux = (which tmux | is-not-empty)
   [
-    {label: '收藏命令', action: favorites}
-    {label: (if (menu has-fzf) { '歷史搜尋（預設目前目錄，→ 全域）' } else { '歷史搜尋（預設目前目錄）' }), action: history_here}
-    {label: '依目前指令插入歷史片段（Snippet）', action: snippets}
-    {label: '本專案操作', action: project}
-    {label: '選檔案，用 nvim 開啟', action: files}
-    {label: 'Git 工具', action: git}
-    {label: 'tmux 工作區切換', action: tmux}
-    {label: '瀏覽目錄', action: directories}
-    {label: '用 nvim 編輯命令列（Ctrl-O）', action: edit}
-    {label: '用 Bash 執行目前文字（先預覽，再按 Enter）', action: bash}
-    {label: '選檔案／目錄，插入目前指令', action: insert_paths}
-    {label: '參數化收藏（逐欄選值）', action: templates}
-    {label: '剪貼簿與 cb 暫存', action: clipboard}
-    {label: '免打字歷史篩選（先選程式）', action: history_programs}
-    {label: '命令草稿（暫存／恢復）', action: drafts}
-    {label: 'tmux 任務（執行／查看／中止／重跑）', action: tasks}
-    {label: '管理收藏與命令列', action: manage}
-    {label: 'AI 助手（Ollama）', action: ai}
-  ]
+    {shortcut: 'f', label: '收藏命令', action: favorites}
+    {shortcut: 'h', label: '歷史搜尋', action: history_here}
+    (if ($buffer | str trim | is-not-empty) { {shortcut: 's', label: '依目前指令插入歷史片段', action: snippets} })
+    (if $project { {shortcut: 'p', label: '本專案操作', action: project} })
+    (if $repo != null { {shortcut: 'g', label: 'Git 工具', action: git} })
+    (if (which nvim | is-not-empty) { {shortcut: 'e', label: '選檔案，用 nvim 開啟', action: files} })
+    {shortcut: 'd', label: '瀏覽目錄', action: directories}
+    {shortcut: 'i', label: '選檔案／目錄，插入目前指令', action: insert_paths}
+    (if $tmux { {shortcut: 't', label: 'tmux 工作區切換', action: tmux} })
+    (if $tmux { {shortcut: 'k', label: 'tmux 任務', action: tasks} })
+    {shortcut: 'c', label: '剪貼簿與 cb 暫存', action: clipboard}
+    {shortcut: 'n', label: '命令列工具', action: command_tools}
+    {shortcut: 'a', label: 'AI 助手（Ollama）', action: ai}
+  ] | compact
+}
+
+def "menu favorite-actions" [] {
+  let favorites = (menu favorites)
+  $favorites | append ([
+    {shortcut: 'r', label: '參數化收藏與範本', action: templates}
+    {shortcut: 'a', label: '收藏目前命令', action: add_favorite}
+    (if ($favorites | is-not-empty) { {shortcut: 'x', label: '移除收藏', action: remove_favorite} })
+  ] | compact)
+}
+
+def "menu command-tools" [] {
+  [
+    {shortcut: 'u', label: '復原選單變更', action: undo}
+    {shortcut: 'x', label: '清空命令列', action: clear}
+    (if (which nvim | is-not-empty) { {shortcut: 'e', label: '用 nvim 編輯命令列', action: edit} })
+    {shortcut: 's', label: '命令草稿（暫存／恢復）', action: drafts}
+    {shortcut: 'b', label: '用 Bash 執行目前文字（先預覽）', action: bash}
+    {shortcut: 'm', label: '游標與文字編輯', action: manage}
+  ] | compact
 }
 
 def "menu management" [] {
   [
-    {label: '收藏目前命令', action: add_favorite}
-    {label: '移除收藏', action: remove_favorite}
     {label: '清空命令列', action: clear}
     {label: '復原選單變更', action: undo}
     {label: '游標移到目前行首', action: line_start}

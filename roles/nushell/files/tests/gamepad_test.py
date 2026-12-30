@@ -47,7 +47,7 @@ os.environ["NO_COLOR"] = "1"
 def select_label(test, label, *, key=ENTER, step=DOWN):
     for _ in range(32):
         matches = re.findall(rb'(?:\x1b\[[0-9;]*;7m|>\x1b\[0m )([^\x1b\r\n]+)', test.output[-16000:])
-        if matches and matches[-1].startswith(label.encode()):
+        if matches and re.sub(rb'^\[[a-z0-9]\] ', b'', matches[-1]).startswith(label.encode()):
             return test.send(key, 0.35)
         test.send(step, 0.03)
     test.fail(f"Could not select {label!r}: {test.output[-800:]!r}")
@@ -88,6 +88,7 @@ class ControllerTests(unittest.TestCase):
             "$env.config.show_banner = false",
             "$env.PROMPT_COMMAND = {|| 'TEST> '}",
             "$env.PROMPT_COMMAND_RIGHT = ''",
+            f"$env.GAMEPAD_CONFIG_DIR = {literal(self.base)}",
             f"$env.GAMEPAD_FAVORITES_FILE = {literal(self.favorites)}",
             f"$env.NU_HISTORY_DATABASE = {literal(self.historydb)}",
             f"cd {literal(self.cwd)}",
@@ -127,6 +128,147 @@ class ControllerTests(unittest.TestCase):
         self.choose()
         self.assertEqual(self.state()['buffer'], 'print FIRST\nprint SECOND')
 
+    def test_shortcut_home_uses_original_row_after_tab_and_stages_only(self):
+        screen = self.send(ESC)
+        self.assertIn(b'[1] print FIRST', screen)
+        self.assertIn(b'[2] go build', screen)
+        self.assertIn('[m] 其他工具'.encode(), screen)
+        self.send(TAB)
+        self.send('1', 0.35)
+        self.assertEqual(self.state()['buffer'], 'print FIRST\nprint SECOND')
+
+    def test_shortcut_tools_and_fuzzy_search_do_not_steal_text(self):
+        with sqlite3.connect(self.historydb) as db:
+            db.execute("INSERT INTO history (command_line, cwd, exit_status) VALUES ('print h2m', ?, 0)",
+                       (str(self.cwd),))
+        db.close()
+        self.send(ESC)
+        self.assertIn('[h] 歷史搜尋'.encode(), self.send('m', 0.35))
+        self.assertIn('歷史：目前目錄'.encode(), self.send('h', 0.35))
+        self.send('h2m')
+        self.choose()
+        self.assertEqual(self.state()['buffer'], 'print h2m')
+
+    def test_shortcut_more_recommendations_and_letter_after_ten(self):
+        with sqlite3.connect(self.historydb) as db:
+            db.execute("DELETE FROM history")
+            db.executemany("INSERT INTO history (command_line, cwd, exit_status) VALUES (?, ?, 0)",
+                           [(f'tool{i}', str(self.cwd)) for i in range(15)])
+        db.close()
+        self.assertIn('[9] 更多推薦'.encode(), self.send(ESC))
+        screen = self.send('9', 0.35)
+        self.assertIn('依分數排序'.encode(), screen)
+        self.send('a', 0.35)
+        self.assertEqual(self.state()['buffer'], 'tool4')
+
+    def test_shortcut_variants_zero_and_git_staged_diff(self):
+        with sqlite3.connect(self.historydb) as db:
+            db.executemany("INSERT INTO history (command_line, cwd, exit_status) VALUES (?, ?, 0)",
+                           [(f'build {i}', str(self.cwd)) for i in range(11)])
+        db.close()
+        subprocess.run(['git', 'init', '-q', self.cwd], check=True)
+        subprocess.run(['git', '-C', self.cwd, 'add', 'ordinary-file'], check=True)
+        self.send(ESC)
+        self.send(RIGHT, 0.35)
+        self.send('0', 0.35)
+        self.assertEqual(self.state()['buffer'], 'build 1')
+        self.send(b'\x03')
+        self.assertIn('[s] 1 個檔案'.encode(), self.send(ESC))
+        self.send('s', 0.35)
+        self.assertTrue(self.state()['buffer'].endswith('"diff" "--cached" "--"'))
+
+    def test_history_program_shortcut_preserves_scope_query_and_returns(self):
+        self.menu('history_all')
+        self.send('OTHR')
+        screen = self.send(b'\x10', 0.35)
+        self.assertIn('免打字歷史：全域'.encode(), screen)
+        self.send(BACK, 0.35)
+        self.choose()
+        self.assertEqual(self.state()['buffer'], 'print OTHER')
+
+    def test_nested_command_tools_and_favorites_shortcuts_return_to_parent(self):
+        self.send('print keep')
+        before = self.state()
+        self.assertIn('[n] 命令列工具'.encode(), self.send(ESC))
+        self.send('n', 0.35)
+        self.send('s', 0.35)
+        self.assertIn('游標與文字編輯'.encode(), self.send(LEFT, 0.35))
+        self.send(LEFT, 0.35)
+        self.send('f', 0.35)
+        self.send('r', 0.35)
+        self.assertIn('收藏目前命令'.encode(), self.send(LEFT, 0.35))
+        self.send(ESC)
+        self.assertEqual(self.state(), before)
+
+    def test_esc_prefix_expands_variants_and_stages_without_running(self):
+        with sqlite3.connect(self.historydb) as db:
+            db.executemany("INSERT INTO history (command_line, cwd, exit_status) VALUES (?, ?, 0)",
+                           [(cmd, str(self.cwd)) for cmd in
+                            ['git diff', 'git diff --cached', 'git diff --stat', 'gitk', 'other git diff']])
+        db.close()
+        self.send('  git ')
+        screen = self.send(ESC)
+        self.assertIn(b'git diff --cached', screen)
+        self.assertIn(b'git diff --stat', screen)
+        self.assertNotIn(b'gitk', screen)
+        self.assertNotIn(b'other git diff', screen)
+        self.assertNotIn(b'go build', screen)
+        select_label(self, 'git diff --cached')
+        self.assertEqual(self.state()['buffer'], 'git diff --cached')
+
+    def test_esc_prefix_uses_cursor_and_preserves_unmatched_input(self):
+        for text, matches in [('go bu', True), ('no-such-prefix', False)]:
+            self.send(text + ' 中文')
+            self.send(LEFT * 3)
+            before = self.state()
+            screen = self.send(ESC)
+            self.assertEqual(b'go build' in screen, matches)
+            self.assertNotIn(b'print FIRST', screen)
+            self.assertEqual('其他工具…'.encode() in screen, matches)
+            if not matches:
+                self.assertIn('[s] 依目前指令'.encode(), screen)
+                self.assertIn('[f] 收藏命令'.encode(), screen)
+            self.send(ESC)
+            self.assertEqual(self.state(), before)
+            self.send(b'\x03')
+
+    def test_personal_template_replaces_numbers_and_stages_without_execution(self):
+        (self.base / 'gamepad-templates.nuon').write_text(json.dumps([
+            {'label': 'Test numbers', 'command': 'fixture queue {{ids}} --preview',
+             'parameters': [{'name': 'ids', 'kind': 'numbers'}]}]))
+        self.send('fixture queue ')
+        self.assertIn('[t] 重新填寫參數'.encode(), self.send(ESC))
+        self.send('t', 0.35)
+        self.choose()
+        self.choose()
+        self.send('12  34\r', 0.35)
+        self.assertEqual(self.state()['buffer'], 'fixture queue 12 34 --preview')
+
+    def test_esc_stages_global_command_and_reuses_session_cache(self):
+        (self.base / 'gamepad-global.nuon').write_text('["df -h"]')
+        with sqlite3.connect(self.historydb) as db:
+            db.executemany("INSERT INTO history (command_line, cwd, exit_status) VALUES ('df -h', ?, 0)",
+                           [(cwd,) for cwd in ['/a', '/b', '/c']])
+        db.close()
+        self.assertIn('全域'.encode(), self.send(ESC))
+        select_label(self, 'df -h')
+        self.assertEqual(self.state()['buffer'], 'df -h')
+        with sqlite3.connect(self.historydb) as db:
+            db.execute("DELETE FROM history WHERE command_line = 'df -h'")
+        db.close()
+        self.assertIn('全域'.encode(), self.send(ESC))
+
+    def test_esc_predicts_next_command_and_only_fills_buffer(self):
+        with sqlite3.connect(self.historydb) as db:
+            db.executemany("INSERT INTO history (command_line, cwd, exit_status) VALUES (?, ?, 0)",
+                           [(cmd, str(self.cwd)) for cmd in
+                            ['git status', 'git diff --stat', 'git status -s', 'git diff --stat',
+                             'git status', 'menu']])
+        db.close()
+        self.assertIn('下一步'.encode(), self.send(ESC))
+        self.choose()
+        self.assertEqual(self.state()['buffer'], 'git diff --stat')
+
     def test_esc_groups_subcommands_and_limits_programs(self):
         with sqlite3.connect(self.historydb) as db:
             db.executemany("INSERT INTO history (command_line, cwd, exit_status) VALUES (?, ?, 0)",
@@ -145,7 +287,8 @@ class ControllerTests(unittest.TestCase):
         with sqlite3.connect(self.historydb) as db:
             db.executemany("INSERT INTO history (command_line, cwd, exit_status) VALUES (?, ?, 0)",
                            [(cmd, str(self.cwd)) for cmd in
-                            ['ls src', 'git status', 'git diff', 'git diff --stat', 'go test', 'pwd', 'date']])
+                            ['ls src', 'git status', 'git diff', 'git diff --stat', 'go test', 'pwd', 'date',
+                             'whoami', 'uname', 'hostname', 'du', 'df']])
         db.close()
         self.send(ESC)
         select_label(self, '更多推薦…', key=RIGHT)
@@ -196,18 +339,18 @@ class ControllerTests(unittest.TestCase):
         git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
             'commit', '--allow-empty', '-qm', subject)
         head = git('rev-parse', 'HEAD')
+        git('add', 'ordinary-file')
         self.send('$env.GAMEPAD_OLLAMA_HOST = "http://127.0.0.1:1"\r')
         self.send(ESC)
-        choices = select_label(self, '全部加入並提交…')
+        choices = select_label(self, '提交已暫存變更…')
         self.assertNotIn(b'Ollama', choices)
         select_label(self, '留空')
         state = self.state()
-        self.assertIn('"add" "-A"', state['buffer'])
+        self.assertNotIn('"add"', state['buffer'])
         self.assertTrue(state['buffer'].endswith('"commit" "-m" ""'))
         self.assertEqual(state['cursor'], len(state['buffer']) - 1)
-        self.assertEqual(git('diff', '--cached', '--name-only'), '')
+        self.assertEqual(git('diff', '--cached', '--name-only').strip(), 'ordinary-file')
         self.send(b'\x03')
-        git('add', 'ordinary-file')
         self.send(ESC)
         select_label(self, '提交已暫存變更…')
         select_label(self, '從最近')
@@ -317,23 +460,35 @@ class ControllerTests(unittest.TestCase):
         if action == "history_all":
             self.menu("history_here")
             return self.send(RIGHT, 0.35)
-        management = {"add_favorite": 0, "remove_favorite": 1, "clear": 2, "undo": 3,
-                      "line_start": 4, "line_end": 5, "delete_word": 6,
-                      "previous_char": 7, "next_char": 8, "previous_word": 9, "next_word": 10,
-                      "delete_next_word": 11, "delete_previous_char": 12, "delete_next_char": 13}
-        if action in management:
-            self.menu("manage")
-            output = self.choose(management[action])
-            if action in list(management)[4:] and not stay_open:
+        if action in ('templates', 'add_favorite', 'remove_favorite'):
+            self.menu('favorites')
+            return select_label(self, {'templates': '參數化收藏', 'add_favorite': '收藏目前命令',
+                                       'remove_favorite': '移除收藏'}[action])
+        if action == 'history_programs':
+            self.menu('history_here')
+            if hasattr(self, 'control'):
+                return self.control('依程式篩選')
+            return self.send(LEFT, 0.35)
+        commands = {'clear': '清空命令列', 'undo': '復原選單變更', 'manage': '游標與文字編輯',
+                    'edit': '用 nvim 編輯', 'bash': '用 Bash', 'drafts': '命令草稿'}
+        if action in commands:
+            select_tool(self, self.send(ESC), '命令列工具')
+            return select_label(self, commands[action])
+        editing = ['line_start', 'line_end', 'delete_word', 'previous_char', 'next_char',
+                   'previous_word', 'next_word', 'delete_next_word', 'delete_previous_char', 'delete_next_char']
+        if action in editing:
+            self.menu('manage')
+            output = self.choose(2 + editing.index(action))
+            if not stay_open:
                 output += self.close_editor()
             return output
         labels = {
             "favorites": "收藏命令", "history_here": "歷史搜尋", "snippets": "依目前指令",
             "project": "本專案操作", "files": "選檔案，用 nvim", "git": "Git 工具",
-            "tmux": "tmux 工作區", "directories": "瀏覽目錄", "edit": "用 nvim 編輯",
-            "bash": "用 Bash", "insert_paths": "選檔案／目錄", "templates": "參數化收藏",
-            "clipboard": "剪貼簿與 cb", "history_programs": "免打字歷史篩選",
-            "drafts": "命令草稿", "tasks": "tmux 任務", "manage": "管理收藏與命令列",
+            "tmux": "tmux 工作區", "directories": "瀏覽目錄",
+            "insert_paths": "選檔案／目錄",
+            "clipboard": "剪貼簿與 cb",
+            "tasks": "tmux 任務",
             "ai": "AI 助手",
         }
         return select_tool(self, self.send(ESC), labels[action])
@@ -419,6 +574,7 @@ class ControllerTests(unittest.TestCase):
             with self.subTest(home=home):
                 self.menu('favorites')
                 self.send(end)
+                self.send(SHIFT_TAB * 3)  # Skip template, add and remove controls.
                 self.choose()
                 self.assertEqual(self.state()['buffer'], 'print ITEM_29')
                 self.menu('favorites')
@@ -563,7 +719,7 @@ class ControllerTests(unittest.TestCase):
         self.stage_fixture_buffer(buffer)
         self.menu('delete_word', stay_open=True)
         self.send(ENTER * 2, 0.7)
-        self.choose_edit_action(3)  # undo third deletion, staying on Undo.
+        self.choose_edit_action(1)  # undo third deletion, staying on Undo.
         self.send(ENTER)  # undo second deletion.
         self.close_editor()
         state = self.state()
@@ -575,8 +731,8 @@ class ControllerTests(unittest.TestCase):
         self.stage_fixture_buffer(buffer)
         self.menu('previous_word', stay_open=True)
         self.send(ENTER)  # Before --flag, after two backward words.
-        self.choose_edit_action(10)  # Next word ends after --flag.
-        self.choose_edit_action(11)  # Delete next word, preserving left text.
+        self.choose_edit_action(8)  # Next word ends after --flag.
+        self.choose_edit_action(9)  # Delete next word, preserving left text.
         self.close_editor()
         state = self.state()
         self.assertEqual(state['buffer'], 'go run 中文🙂 --flag')
@@ -588,7 +744,7 @@ class ControllerTests(unittest.TestCase):
         self.stage_fixture_buffer(buffer)
         self.menu('previous_char', stay_open=True)
         self.send(ENTER * 3, 0.8)  # b, 中, e+accent, family.
-        self.choose_edit_action(8)  # Advance across the entire family emoji.
+        self.choose_edit_action(6)  # Advance across the entire family emoji.
         self.close_editor()
         state = self.state()
         self.assertEqual(state['buffer'], buffer)
@@ -599,9 +755,9 @@ class ControllerTests(unittest.TestCase):
         self.send(LEFT)
         self.menu('delete_previous_char', stay_open=True)
         self.send(ENTER * 2, 0.7)  # Remove accent cluster, family, a.
-        self.choose_edit_action(13)  # Delete 中 to the right.
+        self.choose_edit_action(11)  # Delete 中 to the right.
         self.send(ENTER * 3, 0.7)  # Empty no-ops must retain the Undo history.
-        self.choose_edit_action(3)
+        self.choose_edit_action(1)
         self.send(ENTER)  # Undo 中, then a.
         self.close_editor()
         state = self.state()
@@ -612,7 +768,7 @@ class ControllerTests(unittest.TestCase):
         self.stage_fixture_buffer('print alpha beta')
         self.menu('delete_word', stay_open=True)
         output = self.send(BACK, 0.35)
-        self.assertIn('收藏命令'.encode(), output)
+        self.assertIn('命令列工具'.encode(), output)
         self.close_editor()
         self.assertEqual(self.state()['buffer'], 'print alpha ')
 
@@ -838,12 +994,14 @@ class ControllerTests(unittest.TestCase):
         self.assertIn(b"main", self.send(ENTER))
         self.assertEqual(self.state()["buffer"], "")
 
-    def test_git_outside_repository_returns_to_menu_preserving_input(self):
+    def test_git_hidden_outside_repository_preserving_input(self):
         self.send('print "中文 tail"')
         self.send(LEFT * 3)
         before = self.state()
-        output = self.menu("git")
-        self.assertIn("目前目錄不是 Git 專案".encode(), output)
+        output = self.send(ESC)
+        self.assertNotIn('其他工具…'.encode(), output)
+        self.assertIn("本專案操作".encode(), output)
+        self.assertNotIn("Git 工具".encode(), output)
         self.assertNotIn(b"fatal:", output)
         self.assertNotIn(b"Error:", output)
         self.send(ESC)
@@ -895,8 +1053,8 @@ class ControllerTests(unittest.TestCase):
 
     def test_clear_with_tab_navigation_and_restore(self):
         self.send('print "keep this"')
-        select_tool(self, self.send(ESC), '管理收藏與命令列', step=TAB)
-        self.send(TAB * 2)
+        select_tool(self, self.send(ESC), '命令列工具', step=TAB)
+        self.send(TAB)
         self.send(ENTER)
         self.assertEqual(self.state()["buffer"], "")
         self.menu("undo")
@@ -1108,15 +1266,19 @@ class ControllerTests(unittest.TestCase):
         self.send(ESC)
         self.assertEqual(self.state(), before)
 
-    def test_snippet_empty_or_unmatched_prefix_returns_to_main(self):
-        for buffer in ["", "never-used-command "]:
-            self.send(buffer)
-            before = self.state()
-            output = self.menu("snippets")
-            self.assertIn("找不到可接續的歷史片段".encode(), output)
-            self.send(ESC)
-            self.assertEqual(self.state(), before)
-            self.send(b"\x03")
+    def test_snippet_hidden_for_empty_input(self):
+        self.send(ESC)
+        output = select_label(self, '其他工具…')
+        self.assertIn('歷史搜尋'.encode(), output)
+        self.assertNotIn('依目前指令'.encode(), output)
+
+    def test_snippet_unmatched_prefix_returns_to_main(self):
+        self.send("never-used-command ")
+        before = self.state()
+        output = self.menu("snippets")
+        self.assertIn("找不到可接續的歷史片段".encode(), output)
+        self.send(ESC)
+        self.assertEqual(self.state(), before)
 
     def test_directory_navigation_backspace_and_quoted_path(self):
         self.menu("directories")

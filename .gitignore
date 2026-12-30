@@ -45,3 +45,7 @@ i3/data/
 .env
 .envrc
 .session.vim
+
+# Local Nushell menu preferences
+gamepad-global.nuon
+gamepad-templates.nuon
