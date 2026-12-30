@@ -1,0 +1,26 @@
+[
+  {label: 'tmux-ai Issue', command: 'tmux-ai issue-loop {{ids}}', parameters: [
+    {name: ids, label: 'Issue 編號（多筆以空格分隔）', kind: numbers}
+  ]}
+  {label: 'tmux-ai Issue · 通用提示並等待 CI', command: 'tmux-ai issue-loop {{ids}} --generic-prompts --wait-ci', parameters: [
+    {name: ids, label: 'Issue 編號（多筆以空格分隔）', kind: numbers}
+  ]}
+  {label: 'tmux-ai Issue · 接續觀察', command: 'tmux-ai issue-loop {{ids}} --observe', parameters: [
+    {name: ids, label: 'Issue 編號（多筆以空格分隔）', kind: numbers}
+  ]}
+  {label: 'tmux-ai PR', command: 'tmux-ai pr-loop {{ids}}', parameters: [
+    {name: ids, label: 'PR 編號（多筆以空格分隔）', kind: numbers}
+  ]}
+  {label: 'tmux-ai PR · 通用提示並等待 CI', command: 'tmux-ai pr-loop {{ids}} --generic-prompts --wait-ci', parameters: [
+    {name: ids, label: 'PR 編號（多筆以空格分隔）', kind: numbers}
+  ]}
+  {label: 'tmux-ai PR · 接續觀察', command: 'tmux-ai pr-loop {{ids}} --observe', parameters: [
+    {name: ids, label: 'PR 編號（多筆以空格分隔）', kind: numbers}
+  ]}
+  {label: 'Git 最近提交', command: 'git log --oneline -n {{count}}', parameters: [
+    {name: count, label: '提交筆數', kind: choice, choices: ['5' '10' '20' '50']}
+  ]}
+  {label: 'Git 檢視檔案差異', command: 'git diff -- {{file}}', parameters: [
+    {name: file, label: '檔案', kind: file}
+  ]}
+]

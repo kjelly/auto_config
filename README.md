@@ -104,6 +104,14 @@ of the same program. It requires at least two observations and a 15% share of
 the weighted transitions from the current group. A month-old observation has
 half the weight of a new one. Older databases use 100 entries instead of a month.
 
+Ansible and the standalone Nushell initializer update
+`gamepad-templates-default.nuon` in `$nu.default-config-dir`. It includes Git log
+and file diff templates, plus `tmux-ai issue-loop` and `tmux-ai pr-loop`.
+Type `tmux-ai pr-loop `, press Esc and then `t`. Choose the plain command,
+`--generic-prompts --wait-ci` or `--observe`, then enter one or more positive
+IDs separated by spaces. For example, entering `12 34` in the plain template
+stages `tmux-ai pr-loop 12 34` for review.
+
 Two optional NUON files live under `$nu.default-config-dir`. Keep both local.
 The role leaves them untouched. They are read as data when opening the menu.
 
@@ -115,8 +123,9 @@ The role leaves them untouched. They are read as data when opening the menu.
   and `parameters`, using the same format as parameterized favorites.
   The `numbers` field accepts positive integers separated by spaces. Enter them
   at the keyboard prompt or select digits with the controller. When a typed
-  prefix or visible command matches a personal template, `t` on the home menu
-  opens the matching templates.
+  prefix or visible command matches a personal or shared template, `t` on the
+  home menu opens the matching templates. Personal entries take precedence
+  over shared entries with the same command string or label.
 
 Selecting a command fills the line for review. Press Enter again to run it.
 
@@ -145,7 +154,7 @@ tools menu directly, even if you have typed a prefix.
 
 | Tools menu | Keyboard and controller navigation |
 | --- | --- |
-| `f` Favorites | Choose a saved command or parameterized favorite directly. `r` opens personal and built-in templates, `a` saves the current line and `x` opens removal. |
+| `f` Favorites | Choose a saved command or parameterized favorite directly. `r` opens personal, shared and built-in templates, `a` saves the current line and `x` opens removal. |
 | `h` History | Use Ctrl-P to filter by program. With a controller, press Left while already in local history. The native list has an explicit program filter. |
 | `n` Command line | `u` undoes, `x` clears, `e` edits in nvim, `s` opens drafts, `b` prepares a Bash command and `m` opens cursor and text editing. |
 

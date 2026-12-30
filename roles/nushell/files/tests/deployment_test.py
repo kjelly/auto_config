@@ -25,6 +25,7 @@ class DeploymentTests(unittest.TestCase):
         self.base = Path(self.temp.name)
         self.target = self.base / 'nushell'
         self.target.mkdir()
+        (self.target / 'gamepad-templates.nuon').write_text('USER TEMPLATES\n')
         self.assets = REPO / 'roles/nushell/files'
         (self.target / 'login.nu').write_text('# USER LOGIN\n')
 
@@ -34,6 +35,9 @@ class DeploymentTests(unittest.TestCase):
     def verify(self, iteration):
         for name in SCRIPTS:
             self.assertEqual((self.target / 'scripts' / name).read_bytes(), (self.assets / 'scripts' / name).read_bytes())
+        shared = 'gamepad-templates-default.nuon'
+        self.assertEqual((self.target / shared).read_bytes(), (self.assets / shared).read_bytes())
+        self.assertEqual((self.target / 'gamepad-templates.nuon').read_text(), 'USER TEMPLATES\n')
         expected = b'USER FAVORITES\n' if iteration else (self.assets / 'gamepad-favorites.nuon').read_bytes()
         self.assertEqual((self.target / 'gamepad-favorites.nuon').read_bytes(), expected)
         login = (self.target / 'login.nu').read_text()
@@ -42,13 +46,14 @@ class DeploymentTests(unittest.TestCase):
         self.assertEqual(login.count('login-env.nu'), 1)
 
     def make_stale(self):
+        (self.target / 'gamepad-templates-default.nuon').write_text('stale\n')
         (self.target / 'gamepad-favorites.nuon').write_text('USER FAVORITES\n')
         for name in SCRIPTS:
             (self.target / 'scripts' / name).write_text('stale\n')
 
     @unittest.skipUnless(shutil.which('ansible-playbook'), 'requires ansible-playbook')
     def test_ansible_updates_all_helpers_and_preserves_user_files(self):
-        tasks = yaml.safe_load((REPO / 'roles/nushell/tasks/config.yml').read_text())[:6]
+        tasks = yaml.safe_load((REPO / 'roles/nushell/tasks/config.yml').read_text())[:7]
         self.assertEqual(tasks[-1]['name'], 'Update config.nu')
         (self.base / 'files').symlink_to(self.assets, target_is_directory=True)
         tasks = copy.deepcopy(tasks)

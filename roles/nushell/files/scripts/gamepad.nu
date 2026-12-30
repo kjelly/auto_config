@@ -1039,7 +1039,7 @@ def --env "menu actions" [--prefix: string = ''] {
   let recent = (shell history-rows --project $project --here=($root == null) --recommendations --prefix $prefix
     | menu recommendations $project --here=($root == null) --height $height --git-count ($git | length) --global-items $global --prefix $prefix --exclude $excluded)
   # Offer only templates relevant to a typed program or a visible recommendation.
-  let templates = (menu personal-templates | where {|item|
+  let templates = (menu configured-templates | where {|item|
     let lead = ($item.command | split row '{{' | first | str trim)
     if $prefix != '' {
       ($prefix == (menu history-program $lead) or ($prefix | str contains ' ')) and ($item.command | str starts-with $prefix)

@@ -172,19 +172,21 @@ def "menu render-template" [template: record, values: record] {
   $output
 }
 
-def "menu personal-templates" [] {
-  menu local-list gamepad-templates.nuon | each {|item|
+def "menu configured-templates" [] {
+  let personal = (menu local-list gamepad-templates.nuon)
+  let shared = (menu local-list gamepad-templates-default.nuon)
+  $personal | append $shared | each {|item|
     try {
       if ($item.label | describe) != string or ($item.command | describe) != string { return null }
       if ($item.parameters | is-empty) { return null }
       menu validate-template $item
       $item | select label command parameters
     } catch { null }
-  }
+  } | uniq-by command | uniq-by label
 }
 
 def "menu template-items" [] {
-  menu personal-templates | append [
+  menu configured-templates | append [
     {label: '比較兩個檔案', command: '^diff -- {{left}} {{right}}', parameters: [
       {name: left, label: '第一個檔案', kind: file}
       {name: right, label: '第二個檔案', kind: file}

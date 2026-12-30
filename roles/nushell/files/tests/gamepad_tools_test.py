@@ -265,6 +265,31 @@ else:
         self.assertEqual(len(rows[5]['variants']), 1)
         self.assertIn('常用', rows[5]['label'])
 
+    def test_shared_templates_filter_and_render_without_personal_settings(self):
+        shared = Path(__file__).resolve().parents[1] / 'gamepad-templates-default.nuon'
+        shutil.copy(shared, self.base)
+        for sub in ('issue-loop', 'pr-loop'):
+            prefix = f'tmux-ai {sub} '
+            rendered = self.nu(f'menu actions --prefix "{prefix}" | where action == matching_templates '
+                               '| get 0.templates | each {|t| menu render-template $t {ids: "12 34"} }')
+            self.assertEqual(rendered, [prefix + '12 34' + suffix for suffix in
+                                        ('', ' --generic-prompts --wait-ci', ' --observe')])
+        self.assertEqual(self.nu('menu configured-templates | where command =~ "^git " '
+                                 '| each {|t| menu render-template $t {count: "10", file: "a b"} }'),
+                         ['git log --oneline -n "10"', 'git diff -- "a b"'])
+
+    def test_personal_templates_override_shared_by_command_or_label(self):
+        shared = Path(__file__).resolve().parents[1] / 'gamepad-templates-default.nuon'
+        shutil.copy(shared, self.base)
+        personal = self.base / 'gamepad-templates.nuon'
+        personal.write_text('invalid [')
+        defaults = self.nu('menu configured-templates')
+        self.assertEqual(len(defaults), 8)
+        custom = [dict(defaults[0], label='Custom'), dict(defaults[1], command='custom {{ids}}')]
+        personal.write_text(json.dumps(custom, ensure_ascii=False))
+        self.assertEqual(self.nu('menu configured-templates'), custom + defaults[2:])
+        self.assertEqual(self.nu('menu template-items | first 8'), custom + defaults[2:])
+
     def test_next_commands_rank_exact_variants_and_share_home_slots(self):
         commands = ['make check', 'make check', 'pwd', 'pwd', 'ls', 'ls',
                     'git status', 'git diff --stat'] + [

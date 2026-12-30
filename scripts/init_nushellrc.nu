@@ -8,6 +8,8 @@ def main [ ] {
     http get --raw $"https://raw.githubusercontent.com/kjelly/auto_config/master/roles/nushell/files/scripts/($name)"
     | save --force ($script_dir | path join $name)
   }
+  http get --raw 'https://raw.githubusercontent.com/kjelly/auto_config/master/roles/nushell/files/gamepad-templates-default.nuon'
+  | save --force ($nu.default-config-dir | path join 'gamepad-templates-default.nuon')
   let favorites = ($nu.default-config-dir | path join 'gamepad-favorites.nuon')
   if not ($favorites | path exists) {
     http get --raw 'https://raw.githubusercontent.com/kjelly/auto_config/master/roles/nushell/files/gamepad-favorites.nuon'

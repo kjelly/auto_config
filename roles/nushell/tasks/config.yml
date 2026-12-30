@@ -23,6 +23,12 @@
     - secure-edit.nu
     - login-env.nu
 
+- name: Update shared gamepad command templates
+  ansible.builtin.copy:
+    src: gamepad-templates-default.nuon
+    dest: ~/.config/nushell/gamepad-templates-default.nuon
+    mode: '0644'
+
 - name: Seed gamepad favorites without replacing user commands
   ansible.builtin.copy:
     src: gamepad-favorites.nuon
