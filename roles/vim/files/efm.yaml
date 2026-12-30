@@ -2,60 +2,118 @@ version: 2
 root-markers:
   - .git/
 
-tools:
-  python-isort: &python-isort
-    format-command: 'isort --quiet -'
-    format-stdin: true
-
-  markdown-pandoc: &markdown-pandoc
-    format-command: 'pandoc -f markdown -t gfm -sp --tab-stop=2'
-
-  yaml-yamllint: &yaml-yamllint
-    lint-command: 'yamllint -f parsable -'
-    lint-stdin: true
-
-  dockerfile-hadolint: &dockerfile-hadolint
-    lint-command: 'hadolint'
-    lint-formats:
-      - '%f:%l %m'
-
-  sh-shellcheck: &sh-shellcheck
-    lint-command: 'shellcheck -f gcc -x'
-    lint-source: 'shellcheck'
-    lint-formats:
-      - '%f:%l:%c: %trror: %m'
-      - '%f:%l:%c: %tarning: %m'
-      - '%f:%l:%c: %tote: %m'
-
-  sh-shfmt: &sh-shfmt
-    format-command: 'shfmt -ci -s -bn'
-    format-stdin: true
-
-  lua-lua-format: &lua-lua-format
-    format-command: 'lua-format -i --indent-width=2 --break-after-table-lb'
-    format-stdin: true
-
-  json-jq: &json-jq
-    lint-command: 'jq .'
-
-  yaml-github-actionlint: &yaml-github-actionlint
-    lint-command: 'actionlint -oneline -'
-    lint-stdin: true
-    lint-formats:
-      - '%f:%l:%c: %m'
-
 languages:
+  python:
+    - lint-command: 'ruff check --output-format concise -'
+      lint-stdin: true
+      lint-after-open: true
+      lint-source: ruff
+      lint-formats:
+        - '-:%l:%c: %m'
 
-  yaml:
-    - <<: *yaml-yamllint
+  sh: &shell
+    - lint-command: 'shellcheck -f gcc -x -'
+      lint-stdin: true
+      lint-after-open: true
+      lint-source: shellcheck
+      lint-formats:
+        - '-:%l:%c: %trror: %m'
+        - '-:%l:%c: %tarning: %m'
+        - '-:%l:%c: %tote: %m'
+    - format-command: 'shfmt'
+      format-stdin: true
+  bash: *shell
 
   dockerfile:
-    - <<: *dockerfile-hadolint
+    - lint-command: 'hadolint -'
+      lint-stdin: true
+      lint-after-open: true
+      lint-source: hadolint
+      lint-formats:
+        - '-:%l %m'
 
-  sh:
-    - <<: *sh-shellcheck
-    - <<: *sh-shfmt
-
+  yaml:
+    - &yamllint
+      lint-command: 'yamllint -f parsable -'
+      lint-stdin: true
+      lint-after-open: true
+      lint-source: yamllint
+      lint-formats:
+        - 'stdin:%l:%c: [%tarning] %m'
+        - 'stdin:%l:%c: [%trror] %m'
+  yaml.ansible:
+    - *yamllint
   yaml.github:
-    - <<: *yaml-github-actionlint
-    - <<: *yaml-yamllint
+    - *yamllint
+    - lint-command: 'actionlint -oneline -'
+      lint-stdin: true
+      lint-after-open: true
+      lint-source: actionlint
+      lint-formats:
+        - '<stdin>:%l:%c: %m'
+
+  json:
+    - lint-command: 'python3 -I -m json.tool > /dev/null'
+      lint-stdin: true
+      lint-ignore-exit-code: true
+      lint-after-open: true
+      lint-source: json
+      lint-formats:
+        - '%m: line %l column %c (char %*[0-9])'
+
+  dosini: &ini
+    - lint-command: |
+        python3 -I -c '
+        import configparser, sys
+        try:
+            configparser.ConfigParser(interpolation=None, strict=False).read_file(sys.stdin)
+        except configparser.Error as exc:
+            for line, _ in getattr(exc, "errors", []) or [(exc.lineno, None)]:
+                print(f"{line}: Invalid INI syntax")
+            sys.exit(1)
+        '
+      lint-stdin: true
+      lint-ignore-exit-code: true
+      lint-after-open: true
+      lint-source: configparser
+      lint-formats:
+        - '%l: %m'
+  cfg: *ini
+
+  gitconfig:
+    - lint-command: 'git config --no-includes --file - --list > /dev/null'
+      lint-stdin: true
+      lint-ignore-exit-code: true
+      lint-after-open: true
+      lint-source: git
+      lint-formats:
+        - 'fatal: %m line %l in standard input'
+
+  fish:
+    - lint-command: 'fish --no-config --no-execute /dev/stdin'
+      lint-stdin: true
+      lint-ignore-exit-code: true
+      lint-after-open: true
+      lint-source: fish
+      lint-formats:
+        - '/dev/stdin (line %l): %m'
+
+  lua:
+    - lint-command: 'luac -p -'
+      lint-stdin: true
+      lint-ignore-exit-code: true
+      lint-after-open: true
+      lint-source: luac
+      lint-formats:
+        - 'luac: stdin:%l: %m'
+
+  # Reading Markdown should not trigger project scans or style checks.
+  markdown:
+    - lint-command: 'rumdl check --no-config --no-cache --enable MD042,MD051,MD052 --quiet --color never -'
+      lint-stdin: true
+      lint-ignore-exit-code: true
+      lint-on-save: true
+      lint-source: rumdl
+      lint-severity: 2
+      lint-formats:
+        - '<stdin>:%l:%c: %m'

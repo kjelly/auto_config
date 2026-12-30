@@ -506,10 +506,6 @@ nnoremap <silent> <leader>lc <cmd>lua SwitchWordCase()<cr>
 nnoremap <leader>lsg <cmd>lua KillAndRerunTerm('cht.sh', {'curl', 'cht.sh/' .. vim.bo.filetype .. '/'})<cr>
 nnoremap <leader>lg <cmd>Neogen<cr>
 
-nnoremap <silent> <leader>lel :LeetCodeList<cr>
-nnoremap <silent> <leader>les :LeetCodeSubmit<cr>
-nnoremap <silent> <leader>let :LeetCodeTest<cr>
-
 nnoremap <silent> <localleader>dt <cmd>lua require'dap'.toggle_breakpoint()<cr>
 nnoremap <silent> <localleader>dc <cmd>lua require'dap'.continue()<cr>
 nnoremap <silent> <localleader>di <cmd>lua require'dap'.step_into()<cr>

@@ -94,7 +94,6 @@ return {
 			}
 		end,
 	},
-	{ "mfussenegger/nvim-dap-python", lazy = true },
 	{
 		"rcarriga/nvim-dap-ui",
 		dependencies = { "mfussenegger/nvim-dap", "nvim-neotest/nvim-nio" },
@@ -327,7 +326,6 @@ return {
 			},
 		},
 	},
-	{ "FabijanZulj/blame.nvim", cmd = "BlameToggle", opts = {} },
 	{
 		"lewis6991/gitsigns.nvim",
 		opts = {
@@ -389,7 +387,6 @@ return {
 				{ "<leader>i", group = "Insert time/Info" },
 				{ "<leader>l", group = "Language" },
 				{ "<leader>ld", desc = "declaration/definition" },
-				{ "<leader>le", desc = "Leetcode" },
 				{ "<leader>lr", desc = "Rename/Reference" },
 				{ "<leader>ls", desc = "Doc/Workspace Symbol" },
 				{ "<leader>lt", desc = "Test" },
@@ -414,7 +411,6 @@ return {
 			wk.setup({ plugins = { registers = true } })
 		end,
 	},
-	{ "Chaitanyabsprip/present.nvim", cmd = { "Present" }, opts = {} },
 	require("config.lsp"),
 	{
 		"stevearc/conform.nvim",
@@ -431,7 +427,9 @@ return {
 				["yaml.ansible"] = { "prettierd", "prettier", stop_after_first = true },
 				terraform = { "tofu_fmt", "terraform_fmt", stop_after_first = true },
 				hcl = { "tofu_fmt" },
-				sh = { "shfmt" },
+				-- Let EFM run shfmt instead of the catch-all whitespace formatter.
+				sh = { lsp_format = "fallback" },
+				bash = { lsp_format = "fallback" },
 				["_"] = { "trim_whitespace" },
 			},
 			format_on_save = {
@@ -441,12 +439,10 @@ return {
 			},
 		},
 	},
-	{ "dstein64/vim-startuptime", cmd = "StartupTime" },
 	{
 		"akinsho/git-conflict.nvim",
 		config = true,
 	},
-	{ "kjelly/kube-nvim" },
 
 	{
 		"nat-418/boole.nvim",
@@ -465,17 +461,6 @@ return {
 				{ "enable", "disable" },
 			},
 		},
-	},
-	{ "unblevable/quick-scope", lazy = true, event = "BufReadPost" },
-	{ "NvChad/nvim-colorizer.lua", lazy = true, event = "BufReadPost", opts = {} },
-	{
-		"ramilito/kubectl.nvim",
-		lazy = true,
-		cmd = "Kubectl",
-		version = "2.*",
-		config = function()
-			require("kubectl").setup()
-		end,
 	},
 	{
 		"ibhagwan/fzf-lua",
@@ -500,7 +485,6 @@ return {
 		end,
 	},
 	{ "lambdalisue/suda.vim" },
-	{ "ianding1/leetcode.vim", cmd = { "LeetCodeList", "LeetCodeSubmit", "LeetCodeTest" } },
 	{
 		"Mofiqul/vscode.nvim",
 		lazy = false,
@@ -710,19 +694,6 @@ return {
 		opts = {},
 	},
 
-	{
-		"mistweaverco/kulala.nvim",
-		keys = {
-			{ "<leader>Rs", desc = "Send request" },
-			{ "<leader>Ra", desc = "Send all requests" },
-			{ "<leader>Rb", desc = "Open scratchpad" },
-		},
-		ft = { "http", "rest" },
-		opts = {
-			-- your configuration comes here
-			global_keymaps = false,
-		},
-	},
 	require("config.treesitter"),
 	{
 		"nvim-treesitter/nvim-treesitter-context",
@@ -846,33 +817,5 @@ return {
 				},
 			},
 		},
-	},
-	{
-		"arborist-ts/arborist.nvim",
-		lazy = true,
-		branch = "main",
-	},
-	{
-		"CopilotC-Nvim/CopilotChat.nvim",
-		dependencies = { "nvim-lua/plenary.nvim" },
-		cmd = { "CopilotChat", "CopilotChatToggle", "CopilotChatReset" },
-		config = function()
-			require("CopilotChat").setup({
-				model = vim.g.ollama_agent_model,
-				provider = "ollama",
-				providers = {
-					ollama = {
-						prepare_input = require("CopilotChat.config.providers").copilot.prepare_input,
-						prepare_output = require("CopilotChat.config.providers").copilot.prepare_output,
-						get_headers = function()
-							return {}
-						end,
-						get_url = function()
-							return "http://localhost:11434/v1/chat/completions"
-						end,
-					},
-				},
-			})
-		end,
 	},
 }

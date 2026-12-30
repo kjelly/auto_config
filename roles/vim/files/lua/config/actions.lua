@@ -149,10 +149,9 @@ function UpdateEnv()
 			end
 			vim.env.VIRTUAL_ENV = path
 			vim.env.PATH = path .. "/bin:" .. vim.env.PATH
-			require("dap-python").setup(path .. "/bin/python3")
-			-- Restart only existing Python clients, with their updated environment.
+			-- Restart ty with the updated Poetry environment.
 			for _, client in ipairs(vim.lsp.get_clients()) do
-				if vim.tbl_contains({ "pyright", "ruff" }, client.name) then
+				if client.name == "ty" then
 					local config, buffers = client.config, vim.lsp.get_buffers_by_client_id(client.id)
 					client:stop()
 					vim.defer_fn(function()

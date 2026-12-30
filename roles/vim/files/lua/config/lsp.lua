@@ -1,31 +1,9 @@
-local langservers = {
-	"lua_ls",
-	"bashls",
-	"dartls",
-	"dockerls",
-	"efm",
-	"gopls",
-	"golangci_lint_ls",
-	"marksman",
-	"pyright",
-	"rust_analyzer",
-	"terraformls",
-	"ts_ls",
-	"ruff",
-	"nushell",
-	"yamlls",
-	"tombi",
-}
-
-if vim.fn.executable("node") == 0 then
-	langservers = vim.tbl_filter(function(s)
-		return not vim.tbl_contains({ "bashls", "dockerls", "pyright", "ts_ls", "yamlls" }, s)
-	end, langservers)
+local langservers = { "efm", "ty", "nushell", "tombi" }
+if vim.fn.executable("node") == 1 then
+	table.insert(langservers, "yamlls")
 end
-if vim.fn.executable("go") == 0 then
-	langservers = vim.tbl_filter(function(s)
-		return not vim.tbl_contains({ "gopls", "golangci_lint_ls" }, s)
-	end, langservers)
+if vim.fn.executable("go") == 1 then
+	table.insert(langservers, "gopls")
 end
 
 return {
@@ -35,14 +13,14 @@ return {
 	config = function()
 		require("mason-lspconfig").setup({
 			ensure_installed = vim.tbl_filter(function(server)
-				return not vim.tbl_contains({ "dartls", "nushell" }, server)
+				return server ~= "nushell"
 			end, langservers),
 			automatic_enable = false,
 		})
 
 		-- Ensure external linters/formatters for EFM are installed
 		local registry = require("mason-registry")
-		local efm_tools = { "hadolint", "shellcheck", "shfmt", "yamllint", "actionlint" }
+		local efm_tools = { "actionlint", "hadolint", "ruff", "rumdl", "shellcheck", "shfmt", "yamllint" }
 		for _, name in ipairs(efm_tools) do
 			if registry.has_package(name) then
 				local p = registry.get_package(name)
@@ -52,30 +30,18 @@ return {
 			end
 		end
 
-		vim.lsp.config("lua_ls", {
-			cmd = { "lua-language-server" },
-			filetypes = { "lua" },
-			root_markers = { ".luarc.json", ".luarc.jsonc", ".git" },
-			settings = { Lua = { telemetry = { enable = false } } },
-		})
-		vim.lsp.config("bashls", {
-			cmd = { "bash-language-server", "start" },
-			filetypes = { "bash", "sh" },
-			root_markers = { ".git" },
-		})
-		vim.lsp.config("dartls", {
-			cmd = { "dart", "language-server", "--protocol=lsp" },
-			filetypes = { "dart" },
-			root_markers = { "pubspec.yaml", ".git" },
-		})
-		vim.lsp.config("dockerls", {
-			cmd = { "docker-langserver", "--stdio" },
-			filetypes = { "dockerfile" },
-			root_markers = { "Dockerfile", ".git" },
-		})
+		local efm_filetypes = {
+			"sh", "bash", "python", "dockerfile", "yaml", "yaml.github", "yaml.ansible",
+			"json", "dosini", "cfg", "gitconfig", "markdown",
+		}
+		for ft, tool in pairs({ fish = "fish", lua = "luac" }) do
+			if vim.fn.executable(tool) == 1 then
+				table.insert(efm_filetypes, ft)
+			end
+		end
 		vim.lsp.config("efm", {
 			cmd = { "efm-langserver" },
-			filetypes = { "sh", "yaml", "dockerfile", "yaml.github" },
+			filetypes = efm_filetypes,
 			root_markers = { ".git" },
 			init_options = {
 				documentFormatting = true,
@@ -87,55 +53,15 @@ return {
 			filetypes = { "go", "gomod", "gowork", "gotmpl" },
 			root_markers = { "go.work", "go.mod", ".git" },
 		})
-		vim.lsp.config("golangci_lint_ls", {
-			cmd = { "golangci-lint-langserver" },
-			filetypes = { "go" },
-			root_markers = { "go.mod", ".git" },
-			init_options = {
-				command = {
-					"golangci-lint",
-					"run",
-					"--output.json.path",
-					"stdout",
-					"--show-stats=false",
-					"--issues-exit-code=1",
-				},
-			},
-		})
-		vim.lsp.config("marksman", {
-			cmd = { "marksman", "server" },
-			filetypes = { "markdown", "markdown.mdx" },
-			root_markers = { ".marksman.toml", ".git" },
-		})
-		vim.lsp.config("pyright", {
-			cmd = { "pyright-langserver", "--stdio" },
+		vim.lsp.config("ty", {
+			cmd = { "ty", "server" },
 			filetypes = { "python" },
-			root_markers = { "pyproject.toml", "setup.py", "requirements.txt", ".git" },
-		})
-		vim.lsp.config("rust_analyzer", {
-			cmd = { "rust-analyzer" },
-			filetypes = { "rust" },
-			root_markers = { "Cargo.toml", ".git" },
-		})
-		vim.lsp.config("terraformls", {
-			cmd = { "terraform-ls", "serve" },
-			filetypes = { "terraform", "tf", "terraform-vars", "tofu", "hcl" },
-			root_markers = { ".terraform", ".git" },
+			root_markers = { "ty.toml", "pyproject.toml", "setup.py", "requirements.txt", ".git" },
 		})
 		vim.lsp.config("tombi", {
 			cmd = { "tombi", "lsp" },
 			filetypes = { "toml" },
 			root_markers = { "tombi.toml", "pyproject.toml", ".git" },
-		})
-		vim.lsp.config("ts_ls", {
-			cmd = { "typescript-language-server", "--stdio" },
-			filetypes = { "javascript", "javascriptreact", "typescript", "typescriptreact" },
-			root_markers = { "tsconfig.json", "jsconfig.json", "package.json", ".git" },
-		})
-		vim.lsp.config("ruff", {
-			cmd = { "ruff", "server" },
-			filetypes = { "python" },
-			root_markers = { "pyproject.toml", "ruff.toml", ".ruff.toml", ".git" },
 		})
 		if vim.fn.executable("nu") == 1 then
 			vim.lsp.config("nushell", {

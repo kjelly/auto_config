@@ -1,19 +1,7 @@
 {
-  "CopilotChat.nvim": {
-    "branch": "main",
-    "commit": "004ced055d8db59561cfcddc5f141ccd8d5a033b"
-  },
   "aerial.nvim": {
     "branch": "master",
     "commit": "28fe6e822ae344544c379d60fcb13c9519a1f08a"
-  },
-  "arborist.nvim": {
-    "branch": "main",
-    "commit": "a34436d6b5efdc86e6f80f8c79844aae8d649a92"
-  },
-  "blame.nvim": {
-    "branch": "main",
-    "commit": "179da7aaacce7c52874af636255ede72dd6fe796"
   },
   "boole.nvim": {
     "branch": "main",
@@ -87,18 +75,6 @@
     "branch": "main",
     "commit": "11595bf747edc270bce2069d1020502ad4ae56cf"
   },
-  "kube-nvim": {
-    "branch": "main",
-    "commit": "2305ec4149885adf512fc6d07a9eec3fa0e548d8"
-  },
-  "kubectl.nvim": {
-    "branch": "main",
-    "commit": "bedd8f0ee83484f9667e21e183c06dd96eee793a"
-  },
-  "kulala.nvim": {
-    "branch": "main",
-    "commit": "eebe4464c8937ad7313008a8b690e63d140d6638"
-  },
   "lazy.nvim": {
     "branch": "main",
     "commit": "306a05526ada86a7b30af95c5cc81ffba93fef97"
@@ -106,10 +82,6 @@
   "lazydev.nvim": {
     "branch": "main",
     "commit": "ff2cbcba459b637ec3fd165a2be59b7bbaeedf0d"
-  },
-  "leetcode.vim": {
-    "branch": "master",
-    "commit": "3b8c05c8e2e8ba8d41e212bc1e84a3f14107d34e"
   },
   "lualine.nvim": {
     "branch": "master",
@@ -151,17 +123,9 @@
     "branch": "main",
     "commit": "2ffe79f1f021def8dd1fcd81deb16f1bb0d989f3"
   },
-  "nvim-colorizer.lua": {
-    "branch": "master",
-    "commit": "72a05f62c52241bc7441c820eb53946f92b2e6a4"
-  },
   "nvim-dap": {
     "branch": "master",
     "commit": "cfa2d58f4537aca6ca83e2de1a0d9f1491121264"
-  },
-  "nvim-dap-python": {
-    "branch": "master",
-    "commit": "1808458eba2b18f178f990e01376941a42c7f93b"
   },
   "nvim-dap-ui": {
     "branch": "master",
@@ -195,14 +159,6 @@
     "branch": "master",
     "commit": "74b06c6c75e4eeb3108ec01852001636d85a932b"
   },
-  "present.nvim": {
-    "branch": "main",
-    "commit": "c76e6996b346ff3ec6260c2461e56946c4a72d0d"
-  },
-  "quick-scope": {
-    "branch": "master",
-    "commit": "6cee1d9e0b9ac0fbffeb538d4a5ba9f5628fabbc"
-  },
   "snacks.nvim": {
     "branch": "main",
     "commit": "882c996cf28183f4d63640de0b4c02ec886d01f2"
@@ -222,10 +178,6 @@
   "vim-fugitive": {
     "branch": "master",
     "commit": "3b753cf8c6a4dcde6edee8827d464ba9b8c4a6f0"
-  },
-  "vim-startuptime": {
-    "branch": "master",
-    "commit": "5f33e50f1e2e2a80370c9094e4c303ea54cd2aea"
   },
   "vscode.nvim": {
     "branch": "main",

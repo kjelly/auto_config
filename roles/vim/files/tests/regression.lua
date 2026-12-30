@@ -34,10 +34,17 @@ vim.opt.rtp:prepend(plugin_root .. "/mason.nvim")
 local registry = require("mason-registry")
 registry.refresh = function() end
 local get = registry.get_package
+local requested_tools = {}
+local expected_tools = { "actionlint", "hadolint", "ruff", "rumdl", "shellcheck", "shfmt", "yamllint" }
 registry.get_package = function(name)
 	local pkg = get(name)
+	-- Exercise provisioning without depending on the controller's Mason packages.
+	pkg.is_installed = function()
+		return false
+	end
 	pkg.install = function()
-		error("Unexpected install in test: " .. name)
+		assert(vim.tbl_contains(expected_tools, name), "Unexpected install in test: " .. name)
+		requested_tools[name] = true
 	end
 	return pkg
 end
@@ -61,6 +68,18 @@ end)
 check("removed plugins absent", function()
 	local plugins = require("lazy.core.config").plugins
 	for _, name in ipairs({
+		"CopilotChat.nvim",
+		"arborist.nvim",
+		"blame.nvim",
+		"kube-nvim",
+		"kubectl.nvim",
+		"kulala.nvim",
+		"leetcode.vim",
+		"nvim-colorizer.lua",
+		"nvim-dap-python",
+		"present.nvim",
+		"quick-scope",
+		"vim-startuptime",
 		"blink.cmp",
 		"telescope.nvim",
 		"nvim-navic",
@@ -127,11 +146,31 @@ check("YAML filetypes and settings", function()
 	assert(vim.filetype.match({ filename = "/tmp/project/tasks/main.yaml" }) == "yaml.ansible")
 end)
 check("Mason only enables configured servers", function()
-	assert(require("mason-lspconfig.settings").current.automatic_enable == false)
+	local settings = require("mason-lspconfig.settings").current
+	assert(settings.automatic_enable == false)
+	for _, name in ipairs({
+		"lua_ls", "bashls", "dartls", "dockerls", "golangci_lint_ls", "marksman",
+		"pyright", "rust_analyzer", "terraformls", "ts_ls", "ruff",
+	}) do
+		assert(not vim.tbl_contains(settings.ensure_installed, name), name)
+		assert(not vim.tbl_contains(test_enabled_servers, name), name)
+		assert(vim.lsp.config[name] == nil, name)
+	end
 	for _, name in ipairs(test_enabled_servers) do
 		assert(vim.lsp.config[name] and vim.lsp.config[name].cmd, name)
 	end
-	assert(vim.lsp.config.lua_ls.cmd[1] == "lua-language-server")
+	assert(vim.tbl_contains(settings.ensure_installed, "ty"))
+	assert(vim.deep_equal(vim.lsp.config.ty.cmd, { "ty", "server" }))
+	assert(vim.tbl_contains(settings.ensure_installed, "efm"))
+	for _, tool in ipairs(expected_tools) do
+		assert(requested_tools[tool], tool)
+	end
+	for _, ft in ipairs({
+		"sh", "bash", "python", "dockerfile", "yaml", "yaml.github", "yaml.ansible",
+		"json", "dosini", "cfg", "gitconfig", "markdown",
+	}) do
+		assert(vim.tbl_contains(vim.lsp.config.efm.filetypes, ft), ft)
+	end
 end)
 check("completion uses cmp and native snippets", function()
 	assert(package.loaded.cmp)
