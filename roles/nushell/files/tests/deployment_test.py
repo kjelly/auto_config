@@ -48,8 +48,9 @@ class DeploymentTests(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which('ansible-playbook'), 'requires ansible-playbook')
     def test_ansible_updates_all_helpers_and_preserves_user_files(self):
-        tasks = yaml.safe_load((REPO / 'roles/nushell/tasks/config.yml').read_text())[:4]
-        self.assertEqual(tasks[-1]['name'], 'Import POSIX profile only for login shells')
+        tasks = yaml.safe_load((REPO / 'roles/nushell/tasks/config.yml').read_text())[:6]
+        self.assertEqual(tasks[-1]['name'], 'Update config.nu')
+        (self.base / 'files').symlink_to(self.assets, target_is_directory=True)
         tasks = copy.deepcopy(tasks)
         for task in tasks:
             for module in ['ansible.builtin.file', 'ansible.builtin.copy', 'ansible.builtin.blockinfile']:
@@ -62,15 +63,24 @@ class DeploymentTests(unittest.TestCase):
                 if 'src' in options:
                     options['src'] = str(self.assets / options['src'])
         playbook = self.base / 'test.yml'
-        playbook.write_text(yaml.safe_dump([{'hosts': 'localhost', 'gather_facts': False, 'vars': {'ansible_python_interpreter': sys.executable, 'ansible_remote_tmp': str(self.base / 'remote-tmp')}, 'tasks': tasks}]))
+        playbook.write_text(yaml.safe_dump([{'hosts': 'localhost', 'gather_facts': False, 'vars': {'NUSHELL_EXTRA_PATH': '[]', 'ansible_python_interpreter': sys.executable, 'ansible_remote_tmp': str(self.base / 'remote-tmp')}, 'tasks': tasks}]))
         config = self.base / 'ansible.cfg'
         config.write_text('[defaults]\nlocal_tmp=' + str(self.base / 'local-tmp') + '\n')
         for iteration in range(2):
             if iteration:
                 self.make_stale()
+                for name in ('env.nu', 'config.nu'):
+                    with (self.target / name).open('a') as startup:
+                        startup.write('# USER SETTING\n')
             result = subprocess.run(['ansible-playbook', '-i', 'localhost,', '-c', 'local', str(playbook)], env=dict(os.environ, ANSIBLE_CONFIG=str(config)), text=True, capture_output=True)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.verify(iteration)
+            for name in ('env.nu', 'config.nu'):
+                startup = (self.target / name).read_text()
+                self.assertTrue(startup.startswith('# BEGIN ANSIBLE MANAGED BLOCK'))
+                self.assertEqual(startup.count('# USER SETTING'), iteration)
+            for name in ('config.nu', 'clipboard.nu', 'pueue.nu'):
+                self.assertEqual(startup.count(f'# BEGIN ANSIBLE MANAGED BLOCK - nushell {name}'), 1)
 
     def test_nu_initializer_updates_all_helpers_and_preserves_user_files(self):
         initializer = (REPO / 'scripts/init_nushellrc.nu').read_text()
