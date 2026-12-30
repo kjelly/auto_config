@@ -51,7 +51,9 @@ def "menu native-pick" [items: list<record>, title: string, --fuzzy, --browse, -
   let rows = ($items | enumerate | each {|row|
     let result = {key: enter, item: $row.item, index: $row.index, query: ''}
     let entry = {label: $row.item.label, result: $result}
-    if $path_controls and ($row.item.kind? == directory) {
+    if ($row.item.variants? | default [] | length) > 1 {
+      [$entry {label: $"其他參數：($row.item.group)", result: ($result | update key right)}]
+    } else if $path_controls and ($row.item.kind? == directory) {
       [$entry {label: $"($row.item.label)（勾選／取消勾選）", result: ($result | update key toggle)}]
     } else { [$entry] }
   } | flatten | append [
@@ -76,7 +78,7 @@ def "menu native-pick" [items: list<record>, title: string, --fuzzy, --browse, -
 
 # Select by original index so display sanitization never changes stored values.
 # fzf's backward-eof distinguishes deletion from Back and retains search text.
-def "menu pick" [items: list<record>, title: string, --browse, --fuzzy, --history-controls, --path-controls, --file-controls, --query: string = '', --editor-state: path] {
+def "menu pick" [items: list<record>, title: string, --browse, --fuzzy, --history-controls, --path-controls, --file-controls, --query: string = '', --editor-state: path, --variants] {
   if not (menu has-fzf) {
     return (menu native-pick $items $title --browse=$browse --fuzzy=$fuzzy --history-controls=$history_controls --path-controls=$path_controls --file-controls=$file_controls)
   }
@@ -108,6 +110,7 @@ def "menu pick" [items: list<record>, title: string, --browse, --fuzzy, --histor
   let bindings = ([
     'enter:print(enter)+accept,shift-tab:up,page-up:page-up,page-down:page-down'
     $navigation $back $endpoints
+    (if $variants { 'right:print(right)+accept' } else { '' })
     (if $file_controls { 'tab:print(tab)+accept' } else { '' })
     (if $path_controls { 'space:print(toggle)+accept' } else { '' })
     (if $editor_state != null {
@@ -123,9 +126,10 @@ def "menu pick" [items: list<record>, title: string, --browse, --fuzzy, --histor
   let search_options = (if $fuzzy {
     ['--scheme=history' '--query' $query]
   } else { ['--no-input' '--disabled' '--no-sort'] })
+  let height = if $variants and (try { (term size).rows >= 40 } catch { false }) { '~26' } else { '~16' }
   let editor_options = (if $editor_state != null { ['--with-shell' 'sh -c'] } else { [] })
   let result = (with-env {FZF_DEFAULT_OPTS: '', FZF_DEFAULT_OPTS_FILE: '', GAMEPAD_EDIT_NU: $nu.current-exe, GAMEPAD_EDIT_WORKER: $GAMEPAD_EDIT_WORKER, GAMEPAD_EDIT_STATE: ($editor_state | default '')} {
-    $rows | (^fzf ...$search_options ...$editor_options --layout=reverse --height='~16' --cycle
+    $rows | (^fzf ...$search_options ...$editor_options --layout=reverse --height $height --cycle
       --delimiter "\t" --with-nth=2.. --bind $bindings --print-query
       --header $title) | complete
   })
@@ -310,6 +314,8 @@ def --env "menu edit" [] {
   rm --permanent --force $file
 }
 
+const MENU_LAUNCHER = '^menu([ \t]+history([ \t]+--global)?|[ \t]+run[ \t]+(main|history_here|history_all))?$'
+
 # Reverse before deduplication so the most recent spelling/order wins.
 # --long supplies cwd/exit_status for SQLite history; keep multiline commands intact.
 def "menu history-data" [--here, --status: string = 'all'] {
@@ -321,13 +327,12 @@ def "menu history-items" [--here, --status: string = 'all', --project: path] {
   let current = $env.PWD
   # A typed launcher is recorded before its picker opens. Offering that same
   # launcher as the first result would send keyboard users back into the picker.
-  let launcher = '^menu([ \t]+history([ \t]+--global)?|[ \t]+run[ \t]+(main|history_here|history_all))?$'
   $rows | reverse
   | where {|row|
     let directory = ($row.cwd? | default '')
     let code = $row.exit_status?
     ((($row.command | str trim) != '')
-      and (($row.command | str trim) !~ $launcher)
+      and (($row.command | str trim) !~ $MENU_LAUNCHER)
       and (match $status { success => { $code == 0 }, failed => { ($code != null) and ($code != 0) }, _ => { true } })
       and ((not $here) or ($directory == $current))
       and (($project == null) or ($directory == $project) or ($directory | str starts-with $"($project | default '' | str trim -r -c '/')/")))
@@ -471,8 +476,8 @@ def --env "menu run" [initial_action: string] {
   loop {
     if $action == main and $in_tools { $action = 'more' }
     if $action == main {
-      let title = (if (menu has-fzf) { $"($notice)命令選單：↑↓ / Tab 選擇 · → / Enter 確認 · ← / Backspace / Esc 關閉(char newline)(menu navigation-hint)" } else { $"($notice)命令選單：" })
-      let selected = (menu pick (menu actions) $title)
+      let title = (if (menu has-fzf) { $"($notice)命令選單：↑↓ / Tab 選擇 · → 展開參數 · Enter 選取 · ← / Esc 關閉(char newline)(menu navigation-hint)" } else { $"($notice)命令選單：" })
+      let selected = (menu pick-actions (menu actions) $title)
       if $selected.key in [cancel back] { return }
       if $selected.item.command? != null {
         menu replace $selected.item.command
@@ -732,12 +737,120 @@ def --env "menu run" [initial_action: string] {
   }
 }
 
-def "menu actions" [] {
-  let recent = (menu history-data --here | take 4 | each {|item|
-    {label: $item.command, command: $item.command}
+# Inspect literal words only. File names and operands are not subcommands.
+def "menu command-group" [command: string] {
+  let program = (menu history-program $command)
+  let group = if $program in [git go docker podman kubectl cargo npm pnpm yarn pip uv just make tmux] {
+    let sub = ($command | str trim --left | parse -r '^\S+[ \t]+(?<sub>[a-zA-Z][\w:-]*)(?:\s|$)' | get -o 0.sub)
+    if $sub == null { $program } else { $"($program) ($sub)" }
+  } else { $program }
+  {program: $program, group: $group}
+}
+
+# Reuse one history and Git snapshot while moving between both levels.
+def "menu pick-actions" [home: list<record>, title: string] {
+  mut expanded = []
+  loop {
+    let main = ($expanded | is-empty)
+    let selected = if $main {
+      menu pick $home $title --variants
+    } else {
+      menu pick $expanded '更多推薦 · 依分數排序 · → 展開參數 · Enter 選取 · ← 返回' --variants
+    }
+    if $selected.key == back and not $main { $expanded = []; continue }
+    if $selected.key in [cancel back] { return $selected }
+    if $selected.item.action? == recommendations {
+      $expanded = $selected.item.ranked
+      continue
+    }
+    if $selected.key == right and ($selected.item.variants? | default [] | length) > 1 {
+      let choice = (menu pick $selected.item.variants $"($selected.item.group) 其他參數 · ← 返回 · Enter 選取")
+      if $choice.key == back { continue }
+      return $choice
+    }
+    return $selected
+  }
+}
+
+def "menu recommendation-label" [item: record, section: string] {
+  let n = ($item.variants | length)
+  let suffix = if $n > 1 { $" · ($n) 種參數" } else { '' }
+  $item | insert label $"($item.command)  〔($section)〕($suffix)"
+}
+
+def "menu recommendations" [project: path, --here, --height: int = 24, --git-count: int = 0] {
+  let now = ((date now | into int) // 1_000_000)
+  let prefix = $"($project | str trim -r -c '/')/"
+  let rows = ($in | reverse | where {|row|
+    let cwd = ($row.cwd? | default '')
+    let text = ($row.command | str trim)
+    ($cwd == $project or (not $here and ($cwd | str starts-with $prefix))) and $text != '' and $text !~ $MENU_LAUNCHER
+  } | take 500 | enumerate | each {|entry|
+    let row = $entry.item
+    $row | merge (menu command-group $row.command) | insert position $entry.index
   })
+  if ($rows | is-empty) { return [] }
+  let groups = ($rows | group-by group --to-table | each {|g|
+    let latest = $g.items.0
+    let known = ($g.items | where {|r| $r.exit_status? != null })
+    let success = if ($known | is-empty) { 0.5 } else {
+      ($known | where exit_status == 0 | length) / ($known | length)
+    }
+    # Recency halves after a week, or ten entries without SQLite timestamps.
+    let age = if $latest.started_ms? != null {
+      ([0 ($now - $latest.started_ms)] | math max) / 604800000
+    } else { $latest.position / 10 }
+    let count = ($g.items | length)
+    let local = ($g.items | where cwd == $env.PWD | length) / $count
+    let score = 40 / (1 + $age) + 30 * $count / ($count + 3) + 20 * $local + 10 * $success
+    {program: $latest.program, group: $g.group, command: $latest.command,
+      position: $latest.position, count: $count, score: $score,
+      variants: ($g.items | uniq-by command | each {|r| {label: $r.command, command: $r.command} })}
+  })
+  let limits = if $height < 24 or $git_count >= 4 {
+    {最近: 3, 常用: 1}
+  } else if $height >= 40 {
+    {最近: 5, 常用: 3}
+  } else {
+    {最近: 4, 常用: 2}
+  }
+  let ranked = ($groups | sort-by score --reverse)
+  mut picks = []
+  # Fill unused frequent slots with recent groups when history is sparse.
+  for section in [最近 常用 補足] {
+    let limit = if $section == 補足 { $limits.最近 + $limits.常用 - ($picks | length) } else { $limits | get $section }
+    if $limit == 0 { break }
+    let candidates = if $section != 常用 {
+      $groups | sort-by position
+    } else {
+      $ranked | where count > 1
+    }
+    mut added = 0
+    for item in $candidates {
+      let chosen = $picks
+      if ($chosen | any {|p| $p.group == $item.group }) { continue }
+      if ($chosen | where program == $item.program | length) >= 2 { continue }
+      $picks = ($picks | append (menu recommendation-label $item (if $section == 常用 { '常用' } else { '最近' })))
+      $added += 1
+      if $added == $limit { break }
+    }
+  }
+  if ($groups | length) > ($picks | length) {
+    # Rank all groups independently of the homepage diversity cap.
+    let top = ($ranked | take 20 | each {|item| menu recommendation-label $item $"($item.count) 次" })
+    $picks = ($picks | append {label: '更多推薦…', action: recommendations, ranked: $top})
+  }
+  $picks
+}
+
+def "menu actions" [] {
   let root = (menu git-root)
-  let items = ($recent | append (if $root == null { [] } else { menu git-actions $root }))
+  let project = ($root | default $env.PWD)
+  let git = if $root == null { [] } else { menu git-actions $root }
+  let height = (try { (term size).rows } catch { 24 })
+  let recent = (shell history-rows --project $project --here=($root == null) --recommendations
+    | menu recommendations $project --here=($root == null) --height $height --git-count ($git | length))
+  let items = ($recent | append $git)
   if ($items | is-empty) { return (menu more-actions) }
   $items | append {label: '其他工具…', action: more}
 }

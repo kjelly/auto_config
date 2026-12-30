@@ -211,6 +211,44 @@ else:
         self.assertEqual(self.nu('menu actions', env=env), self.nu('menu more-actions'))
         self.assertEqual(log.read_text(), 'status')
 
+    def test_recommendations_score_repeats_and_keep_unique_variants(self):
+        rows = self.nu("""[
+            {command: 'outside', cwd: '/elsewhere', exit_status: 0}
+            {command: 'make check', cwd: $env.PWD, exit_status: 0}
+            {command: 'make check', cwd: $env.PWD, exit_status: 0}
+            {command: 'nvim first', cwd: $env.PWD, exit_status: 0}
+            {command: 'nvim last', cwd: $env.PWD, exit_status: 0}
+            {command: 'ls old', cwd: ($env.PWD | path join src), exit_status: 1}
+            {command: 'ls new', cwd: ($env.PWD | path join src), exit_status: 1}
+            {command: 'go test ./...', cwd: $env.PWD}
+            {command: 'go build', cwd: $env.PWD}
+            {command: 'git status -s', cwd: $env.PWD}
+            {command: '^git diff', cwd: $env.PWD}
+        ] | menu recommendations $env.PWD""")
+        self.assertEqual(rows[-1]['action'], 'recommendations')
+        self.assertEqual(rows[-1]['ranked'][-1]['group'], 'ls')
+        self.assertEqual([r['group'] for r in rows[:-1]],
+                         ['git diff', 'git status', 'go build', 'go test', 'nvim', 'make check'])
+        self.assertEqual([v['command'] for v in rows[4]['variants']], ['nvim last', 'nvim first'])
+        self.assertEqual(len(rows[5]['variants']), 1)
+        self.assertIn('常用', rows[5]['label'])
+
+    def test_recommendation_limits_and_ranked_list(self):
+        for height, git, recent, frequent in [(23, 0, 3, 1), (24, 0, 4, 2), (39, 3, 4, 2),
+                                             (40, 3, 5, 3), (60, 4, 3, 1)]:
+            with self.subTest(height=height, git=git):
+                rows = self.nu("""1..25 | each {|i| {command: $"tool($i)", cwd: $env.PWD} } | collect {|rows| $rows ++ $rows } | menu recommendations $env.PWD"""
+                    + f" --height {height} --git-count {git}")
+                home, ranked = rows[:-1], rows[-1]['ranked']
+                self.assertEqual(sum('最近' in r['label'] for r in home), recent)
+                self.assertEqual(sum('常用' in r['label'] for r in home), frequent)
+                self.assertEqual(len(ranked), 20)
+                self.assertEqual([r['command'] for r in ranked], [f'tool{i}' for i in range(25, 5, -1)])
+
+    def test_sparse_history_uses_recent_slots_without_redundant_submenu(self):
+        rows = self.nu('1..4 | each {|i| {command: $"tool($i)", cwd: $env.PWD} } | menu recommendations $env.PWD --height 20')
+        self.assertEqual([r['command'] for r in rows], ['tool4', 'tool3', 'tool2', 'tool1'])
+
     def test_empty_context_opens_tools_directly(self):
         self.assertEqual(self.nu('menu actions'), self.nu('menu more-actions'))
 

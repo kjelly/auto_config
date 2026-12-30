@@ -35,6 +35,12 @@ class NativeMenuTests(unittest.TestCase):
         self.send(label)
         self.choose()
 
+    def test_parameter_variants_without_fzf(self):
+        self.send(core.ESC)
+        core.select_label(self, '其他參數：print')
+        self.choose(1)
+        self.assertEqual(self.state()['buffer'], 'print "中文追加" | str length')
+
     def test_context_history_and_add_wait_for_enter(self):
         subprocess.run(['git', 'init', '-q', self.cwd], check=True)
         self.send(core.ESC)

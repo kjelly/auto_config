@@ -211,6 +211,20 @@ class ShellConfigTests(unittest.TestCase):
         p = self.database()
         return self.nu(f'$env.NU_HISTORY_DATABASE = {q(p)}; shell history-rows {flags} | to json', 'history-query.nu')
 
+    def test_only_recommendations_limit_rows_and_include_timestamps(self):
+        p = self.database()
+        with sqlite3.connect(p) as db:
+            db.execute('ALTER TABLE history ADD COLUMN start_timestamp INTEGER')
+            db.executemany('INSERT INTO history (command_line, cwd, start_timestamp) VALUES (?, ?, ?)',
+                           [(f'print {i}', str(self.base), 1700000000000 + i) for i in range(501)])
+        db.close()
+        prefix = f'$env.NU_HISTORY_DATABASE = {q(p)}; shell history-rows --here'
+        rows = self.nu(prefix + ' --recommendations | to json', 'history-query.nu')
+        self.assertEqual(len(rows), 500)
+        self.assertEqual(rows[0]['command'], 'print 1')
+        self.assertEqual(rows[-1]['started_ms'], 1700000000500)
+        self.assertEqual(self.nu(prefix + ' | first | get command | to json', 'history-query.nu'), 'git log')
+
     def test_history_sql_scope_status_and_recency_order(self):
         rows = self.rows('--here --status failed')
         self.assertEqual([x['command'] for x in rows], ['git bad'])

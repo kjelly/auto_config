@@ -127,6 +127,44 @@ class ControllerTests(unittest.TestCase):
         self.choose()
         self.assertEqual(self.state()['buffer'], 'print FIRST\nprint SECOND')
 
+    def test_esc_groups_subcommands_and_limits_programs(self):
+        with sqlite3.connect(self.historydb) as db:
+            db.executemany("INSERT INTO history (command_line, cwd, exit_status) VALUES (?, ?, 0)",
+                           [(cmd, str(self.cwd)) for cmd in
+                            ['ls src', 'git log', 'git status', '^git diff', 'git diff --stat']])
+        db.close()
+        screen = self.send(ESC)
+        for command in [b'git diff --stat', b'git status', b'ls src', b'print FIRST']:
+            self.assertIn(command, screen)
+        self.assertNotIn(b'git log', screen)
+        self.assertNotIn(b'^git diff', screen)
+        self.choose()
+        self.assertEqual(self.state()['buffer'], 'git diff --stat')
+
+    def test_more_recommendations_returns_to_each_level_and_stages_variant(self):
+        with sqlite3.connect(self.historydb) as db:
+            db.executemany("INSERT INTO history (command_line, cwd, exit_status) VALUES (?, ?, 0)",
+                           [(cmd, str(self.cwd)) for cmd in
+                            ['ls src', 'git status', 'git diff', 'git diff --stat', 'go test', 'pwd', 'date']])
+        db.close()
+        self.send(ESC)
+        select_label(self, '更多推薦…', key=RIGHT)
+        self.assertIn('更多推薦…'.encode(), self.send(LEFT, 0.35))
+        select_label(self, '更多推薦…')
+        select_label(self, 'git diff --stat', key=RIGHT)
+        self.assertIn('依分數排序'.encode(), self.send(LEFT, 0.35))
+        select_label(self, 'git diff --stat', key=RIGHT)
+        self.choose(1)
+        self.assertEqual(self.state()['buffer'], 'git diff')
+
+    def test_esc_expand_back_and_stage_older_arguments(self):
+        self.send(ESC)
+        self.assertIn('中文追加'.encode(), self.send(RIGHT, 0.35))
+        self.assertIn(b'go build', self.send(LEFT, 0.35))
+        self.send(RIGHT, 0.35)
+        self.choose(1)
+        self.assertEqual(self.state()['buffer'], 'print "中文追加" | str length')
+
     def test_push_and_pull_only_fill_the_buffer(self):
         def git(*args):
             return subprocess.check_output(['git', '-C', self.cwd, *args], text=True)

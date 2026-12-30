@@ -1,6 +1,6 @@
 # Keep filtering close to SQLite. Bind every value: paths and incomplete shell
 # text are data, never SQL. The native reader remains available for text history.
-def "shell history-rows" [--here, --status: string = 'all', --project: path, --prefix: string = ''] {
+def "shell history-rows" [--here, --status: string = 'all', --project: path, --prefix: string = '', --recommendations] {
   let default_database = (if ($nu.history-path | path parse | get extension) in [sqlite sqlite3 db] {
     $nu.history-path
   } else { $nu.history-path | path dirname | path join 'history.sqlite3' })
@@ -23,8 +23,15 @@ def "shell history-rows" [--here, --status: string = 'all', --project: path, --p
         $conditions ++= ['instr(ltrim(command_line, ?), ?) = 1']
         $params ++= [$whitespace $prefix]
       }
-      # Ascending id preserves native history order; callers reverse for recency.
-      open $database | query db $"SELECT command_line AS command, cwd, exit_status FROM history WHERE ($conditions | str join ' AND ') ORDER BY id" --params $params
+      if $recommendations {
+        # Bound work on every Esc. Older databases may lack start_timestamp.
+        let fields = (open $database | query db 'PRAGMA table_info(history)' | get name)
+        let stamp = (if 'start_timestamp' in $fields { 'start_timestamp' } else { 'NULL' })
+        open $database | query db $"SELECT command_line AS command, cwd, exit_status, ($stamp) AS started_ms FROM history WHERE ($conditions | str join ' AND ') ORDER BY id DESC LIMIT 500" --params $params | reverse
+      } else {
+        # Ascending id preserves native history order; callers reverse for recency.
+        open $database | query db $"SELECT command_line AS command, cwd, exit_status FROM history WHERE ($conditions | str join ' AND ') ORDER BY id" --params $params
+      }
     } catch { null })
     if $result != null { return $result }
   }
