@@ -47,7 +47,7 @@ local function restore(ctx, selection)
 end
 
 -- A normal-mode float keeps the menu usable with a gamepad without a search prompt.
-local function choose(ctx, title, items, shortcut, switch_menu)
+local function choose(ctx, title, items, shortcut, switch_menu, parent)
 	local buf = api.nvim_create_buf(false, true)
 	local labels, width = {}, 44
 	for i, item in ipairs(items) do
@@ -55,7 +55,11 @@ local function choose(ctx, title, items, shortcut, switch_menu)
 		width = math.max(width, vim.fn.strdisplaywidth(labels[i]))
 	end
 	width = math.max(1, math.min(width, vim.o.columns - 4))
-	local height = math.max(1, math.min(#items, vim.o.lines - 6))
+	local height = 0
+	for _, label in ipairs(labels) do
+		height = height + math.ceil(vim.fn.strdisplaywidth(label) / width)
+	end
+	height = math.max(1, math.min(height, vim.o.lines - 6))
 	api.nvim_buf_set_lines(buf, 0, -1, false, labels)
 	vim.bo[buf].bufhidden = "wipe"
 	vim.bo[buf].modifiable = false
@@ -70,14 +74,15 @@ local function choose(ctx, title, items, shortcut, switch_menu)
 		col = math.max(0, math.floor((vim.o.columns - width - 2) / 2)),
 		title = " " .. title .. " ",
 		title_pos = "center",
-		footer = shortcut and " ↑↓選擇  →筆記  Enter執行  ←返回 "
+		footer = width < 36 and " ↑↓ Enter ← "
+			or shortcut and " ↑↓選擇  →筆記  Enter執行  ←返回 "
 			or " ↑↓ 選擇 · Enter 執行 · ← 返回 ",
 		footer_pos = "center",
 	})
 	active_menu = win
 	vim.wo[win].cursorline = true
 	vim.wo[win].cursorlineopt = "line"
-	vim.wo[win].wrap = false
+	vim.wo[win].wrap = true
 	vim.wo[win].spell = false
 	local closed = false
 	local function finish(item, return_focus)
@@ -142,7 +147,18 @@ local function choose(ctx, title, items, shortcut, switch_menu)
 	map("<CR>", function()
 		finish(items[api.nvim_win_get_cursor(win)[1]])
 	end)
-	for _, key in ipairs({ "<Esc>", "<BS>", "<Left>", "h", "q" }) do
+	map("<LeftMouse>", function()
+		local pos = vim.fn.getmousepos()
+		if pos.winid == win and items[pos.line] then
+			finish(items[pos.line])
+		end
+	end)
+	for _, key in ipairs({ "<BS>", "<Left>", "h", "<RightMouse>" }) do
+		map(key, function()
+			finish(parent and { action = parent })
+		end)
+	end
+	for _, key in ipairs({ "<Esc>", "q" }) do
 		map(key, function()
 			finish()
 		end)
@@ -175,8 +191,8 @@ local function choose(ctx, title, items, shortcut, switch_menu)
 end
 
 -- Allow other controller surfaces to reuse the same transient menu.
-function M.choose(title, items, switch_menu, shortcut)
-	choose(context(), title, items, shortcut, switch_menu)
+function M.choose(title, items, switch_menu, shortcut, parent)
+	choose(context(), title, items, shortcut, switch_menu, parent)
 end
 
 local function copy(text, kind, label)

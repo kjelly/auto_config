@@ -126,11 +126,12 @@ end
 
 function M.item(root, path, buf)
 	local d = M.describe(path, buf)
-	local label = d.title .. "  ·  " .. vim.fs.relpath(root, path)
+	local rel = vim.fs.relpath(root, path)
+	local label = d.title .. "  ·  " .. rel
 	if d.summary ~= "" then
 		label = label .. "  —  " .. d.summary
 	end
-	return { path = path, label = label:gsub("%c", " "), buf = buf }
+	return { path = path, rel = rel, title = d.title, label = label:gsub("%c", " "), buf = buf }
 end
 
 function M.preview(item)
@@ -177,8 +178,8 @@ end
 function M.move(root, buf, name)
 	local src = api.nvim_buf_get_name(buf)
 	assert(
-		vim.fs.dirname(src) == vim.fs.joinpath(root, "inbox")
-			and not vim.bo[buf].modified
+		vim.fs.relpath(root, src)
+			and src:lower():match("%.md$")
 			and uv.fs_realpath(src) == src
 			and fn.filereadable(src) == 1,
 		"請先儲存筆記"
