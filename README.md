@@ -104,6 +104,13 @@ of the same program. It requires at least two observations and a 15% share of
 the weighted transitions from the current group. A month-old observation has
 half the weight of a new one. Older databases use 100 entries instead of a month.
 
+Within one shell, Esc reuses the last SQLite recommendation list for up to
+five seconds. A different directory, Git root, prefix, terminal height, Git
+action list or set of global suggestions causes a fresh ranking. The menu
+checks the latest history ID and the size and modification time of the
+database and its write-ahead log. Text history bypasses this cache.
+Templates are still read on each opening.
+
 Ansible and the standalone Nushell initializer update
 `gamepad-templates-default.nuon` in `$nu.default-config-dir`. It includes Git log
 and file diff templates, plus `tmux-ai issue-loop` and `tmux-ai pr-loop`.
@@ -149,6 +156,8 @@ command line is blank. Project tools appear for supported task files or a
 matching project command among the latest 500 project history entries.
 An empty command line or a Git prefix shows relevant Git status actions on the
 home screen. The menu reads Git status and prepares history in parallel.
+The menu remembers the Git root for one second in the current directory.
+Changing directories triggers a fresh lookup, including in nested repositories.
 A successful status check is reused for up to one second in the same Git
 worktree, so a recent change may take a second to appear. Failed checks are
 retried on the next relevant opening. Equivalent history suggestions are

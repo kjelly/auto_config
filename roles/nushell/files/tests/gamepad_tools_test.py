@@ -198,6 +198,75 @@ class ToolTests(unittest.TestCase):
         self.assertIn('提交已暫存變更…', rows)
         self.assertEqual(before, self.git('status', '--porcelain'))
 
+    def test_git_root_cache_tracks_directory_and_expires(self):
+        log = self.base / 'roots'
+        env = self.stub('git', f"""
+import os
+with open({str(log)!r}, 'a') as stream:
+    stream.write(os.getcwd() + '\\n')
+print(os.getcwd())
+""")
+        roots = self.nu("""
+            let first = (menu cached-git-root)
+            let second = (menu cached-git-root)
+            $env.GAMEPAD_ROOT_CACHE.at = (date now) - 2sec
+            let expired = (menu cached-git-root)
+            cd src
+            [$first $second $expired (menu cached-git-root)]
+        """, env=env)
+        self.assertEqual(roots, [str(self.root)] * 3 + [str(self.child)])
+        self.assertEqual(log.read_text().splitlines(), [str(self.root)] * 2 + [str(self.child)])
+
+    def test_recommendation_cache_tracks_history_edits_and_new_ids(self):
+        env = self.global_history([('old', str(self.root), 0)])
+        db = sqlite3.connect(env['NU_HISTORY_DATABASE'])
+        try:
+            db.execute('PRAGMA journal_mode=WAL')
+            result = self.nu("""
+                let first = (menu actions | get 0.command)
+                let at = $env.GAMEPAD_RECOMMENDATION_CACHE.at
+                menu actions | ignore
+                let reused = $at == $env.GAMEPAD_RECOMMENDATION_CACHE.at
+                open $env.NU_HISTORY_DATABASE | query db "UPDATE history SET command_line = 'new'" | ignore
+                let updated = (menu actions | get 0.command)
+                open $env.NU_HISTORY_DATABASE | query db "INSERT INTO history (command_line,cwd,exit_status) VALUES ('added',?,0)" --params [$env.PWD] | ignore
+                let added = (menu actions | get 0.command)
+                $env.GAMEPAD_RECOMMENDATION_CACHE.at = (date now) - 6sec
+                let expired = $env.GAMEPAD_RECOMMENDATION_CACHE.at
+                menu actions | ignore
+                [$first $reused $updated $added ($expired != $env.GAMEPAD_RECOMMENDATION_CACHE.at)]
+            """, env=env)
+        finally:
+            db.close()
+        self.assertEqual(result, ['old', True, 'new', 'added', True])
+
+    def test_recommendation_cache_tracks_context_and_git_exclusions(self):
+        self.repository()
+        env = self.global_history([('git diff', str(self.root), 0), ('ls', str(self.child), 0)]
+                                  + [('df -h', cwd, 0) for cwd in ['/a', '/b', '/c']])
+        result = self.nu("""
+            let before = (menu actions | get label)
+            'changed' | save -f old.txt
+            $env.GAMEPAD_GIT_CACHE.at = (date now) - 2sec
+            let changed = (menu actions | get label)
+            '[]' | save -f ($env.GAMEPAD_CONFIG_DIR | path join gamepad-global.nuon)
+            let local = (menu actions | get label)
+            let prefix = (menu actions --prefix 'ls' | get label)
+            cd src
+            menu actions --prefix 'ls' | ignore
+            let moved = $env.GAMEPAD_RECOMMENDATION_CACHE.key.cwd == $env.PWD
+            $env.GAMEPAD_RECOMMENDATION_CACHE.key.height = -1
+            menu actions --prefix 'ls' | ignore
+            [$before $changed $local $prefix $moved ($env.GAMEPAD_RECOMMENDATION_CACHE.key.height != -1)]
+        """, env=env)
+        before, changed, local, prefix, moved, resized = result
+        self.assertIn('git diff  〔最近〕', before)
+        self.assertNotIn('git diff  〔最近〕', changed)
+        self.assertIn('df -h  〔全域〕', changed)
+        self.assertNotIn('df -h  〔全域〕', local)
+        self.assertEqual(prefix, ['ls  〔最近〕', '其他工具…'])
+        self.assertTrue(moved and resized)
+
     def test_git_cache_reuses_clean_status_expires_and_respects_project(self):
         log = self.base / 'calls'
         env = self.stub('git', f"""

@@ -1046,16 +1046,49 @@ def "menu project-rows" [project: path, here: bool, prefix: string] {
   | menu recommendation-rows $project --here=$here --prefix $prefix
 }
 
-def --env "menu actions" [--prefix: string = ''] {
+# Limit root reuse to menu discovery. Explicit Git operations resolve afresh.
+def --env "menu cached-git-root" [] {
+  let now = (date now)
+  let key = {cwd: $env.PWD, git_dir: $env.GIT_DIR?, work_tree: $env.GIT_WORK_TREE?}
+  let cache = $env.GAMEPAD_ROOT_CACHE?
+  if $cache.key? == $key and $cache.at <= $now and $now - $cache.at < 1sec {
+    return $cache.root
+  }
   let root = (menu git-root)
+  $env.GAMEPAD_ROOT_CACHE = {key: $key, at: $now, root: $root}
+  $root
+}
+
+# The latest ID catches appends. Also detect edits and deletions in either
+# SQLite file, including updates to exit_status from another shell.
+def "menu history-revision" [] {
+  let db = (shell history-database)
+  if $db == null or not ($db | path exists) { return null }
+  try {
+    let wal = $db + '-wal'
+    let latest = (open $db | query db 'SELECT max(id) AS latest FROM history' | get 0.latest)
+    let files = if ($wal | path exists) { [$db $wal] } else { [$db] }
+    {latest: $latest, files: (ls ...$files | select name size modified)}
+  } catch { null }
+}
+
+def --env "menu actions" [--prefix: string = ''] {
+  let root = (menu cached-git-root)
   let project = ($root | default $env.PWD)
   let need_git = $root != null and ($prefix == '' or $prefix =~ '^\^?git(\s|$)')
   let cache = $env.GAMEPAD_GIT_CACHE?
   let now = (date now)
   let reuse = $need_git and $cache.root? == $root and $cache.at <= $now and $now - $cache.at < 1sec
-  # Only the parent updates session caches. Join both reads before applying
-  # Git exclusions and deciding how many recommendation slots are available.
-  let snapshot = if $need_git and not $reuse {
+  let height = (try { (term size).rows } catch { 24 })
+  let global = (menu global-commands)
+  let revision = (menu history-revision)
+  let key = {cwd: $env.PWD, root: $root, prefix: $prefix, height: $height, history: $revision, global: $global}
+  let saved = $env.GAMEPAD_RECOMMENDATION_CACHE?
+  let candidate = $revision != null and $saved.key? == $key and $saved.at <= $now and $now - $saved.at < 5sec
+
+  # On a cold read prepare history alongside Git. On a possible hit only
+  # refresh expired Git status, then compare the actual actions before reuse.
+  let snapshot = if $need_git and not $reuse and not $candidate {
     let results = ([git history] | par-each --threads 2 --keep-order {|task|
       if $task == git { {git: (menu git-actions $root)} } else {
         {rows: (menu project-rows $project false $prefix)}
@@ -1063,18 +1096,26 @@ def --env "menu actions" [--prefix: string = ''] {
     })
     $results.0 | merge $results.1
   } else {
-    {git: (if $reuse { $cache.items } else { [] }), rows: (menu project-rows $project ($root == null) $prefix)}
+    let git = if not $need_git { [] } else if $reuse { $cache.items } else { menu git-actions $root }
+    {git: $git}
   }
   if $need_git and not $reuse and $snapshot.git != null {
     $env.GAMEPAD_GIT_CACHE = {root: $root, at: $now, items: $snapshot.git}
   }
   let git = ($snapshot.git | default [])
-  # Keep argument-specific history, but show equivalent Git shortcuts only once.
-  let excluded = ($git | where {|item| $item.command? != null }
-    | each {|item| $item.equivalents | append $item.command } | flatten)
-  let height = (try { (term size).rows } catch { 24 })
-  let global = (menu global-commands | where command not-in $excluded)
-  let recent = ($snapshot.rows | menu rank-recommendations $height ($git | length) $global $prefix $excluded)
+  let recent = if $candidate and $saved.git == $git {
+    $saved.items
+  } else {
+    let excluded = ($git | where {|item| $item.command? != null }
+      | each {|item| $item.equivalents | append $item.command } | flatten)
+    let portable = ($global | where command not-in $excluded)
+    let rows = ($snapshot.rows? | default { menu project-rows $project ($root == null) $prefix })
+    let ranked = ($rows | menu rank-recommendations $height ($git | length) $portable $prefix $excluded)
+    if $revision != null and $snapshot.git != null {
+      $env.GAMEPAD_RECOMMENDATION_CACHE = {key: $key, at: $now, git: $git, items: $ranked}
+    }
+    $ranked
+  }
   # Offer only templates relevant to a typed program or a visible recommendation.
   let templates = (menu configured-templates | where {|item|
     let lead = ($item.command | split row '{{' | first | str trim)
@@ -1094,8 +1135,8 @@ def --env "menu actions" [--prefix: string = ''] {
   $items | append {shortcut: 'm', label: '其他工具…', action: more}
 }
 
-def "menu more-actions" [--buffer: string = ''] {
-  let repo = (menu git-root)
+def --env "menu more-actions" [--buffer: string = ''] {
+  let repo = (menu cached-git-root)
   let root = ($repo | default { menu non-git-project-root })
   let project = ((menu project-items $root | length) > 1 or (menu project-recent $root --probe | is-not-empty))
   let tmux = (which tmux | is-not-empty)
