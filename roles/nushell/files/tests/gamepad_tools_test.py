@@ -250,6 +250,12 @@ else:
         self.assertEqual(cached, ['git diff --stat  〔最近〕', '1 個檔案已修改 → 看差異', '其他工具…'])
         self.assertEqual(log.read_text(), 'xx')
 
+    def test_disabled_history_still_opens_tools(self):
+        code = f'source {literal(SOURCE)}; menu actions | get action | to json'
+        result = subprocess.run([NU, '-n', '--no-history', '-c', code], cwd=self.root,
+                                env=self.env, text=True, capture_output=True, check=True)
+        self.assertIn('favorites', json.loads(result.stdout))
+
     def test_repeated_commands_keep_positions_and_literal_keys(self):
         commands = ['git log', '123', 'tool.name', 'git log', 'tool.name', 'A', 'a']
         rows = self.nu(json.dumps(commands) + ' | each {|cmd| {command: $cmd, cwd: $env.PWD} } '

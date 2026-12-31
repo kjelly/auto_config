@@ -53,5 +53,6 @@ def "shell history-rows" [--here, --status: string = 'all', --project: path, --p
     } catch { null })
     if $result != null { return $result }
   }
-  try { history --long } catch { [] }
+  # With --no-history Nu can return nothing without raising an error.
+  (try { history --long } catch { [] }) | default []
 }
