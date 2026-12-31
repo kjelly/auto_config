@@ -161,8 +161,8 @@ local function choose(ctx, title, items, shortcut, switch_menu)
 end
 
 -- Allow other controller surfaces to reuse the same transient menu.
-function M.choose(title, items, switch_menu)
-	choose(context(), title, items, nil, switch_menu)
+function M.choose(title, items, switch_menu, shortcut)
+	choose(context(), title, items, shortcut, switch_menu)
 end
 
 local function copy(text, kind, label)

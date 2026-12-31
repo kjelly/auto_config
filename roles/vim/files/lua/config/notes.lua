@@ -80,8 +80,8 @@ local windows = {}
 local function native(keys)
 	api.nvim_feedkeys(vim.keycode(keys), "in", false)
 end
-local function menu(title, items, switch_menu)
-	require("config.gamepad").choose(title, items, switch_menu)
+local function menu(title, items, switch_menu, shortcut)
+	require("config.gamepad").choose(title, items, switch_menu, shortcut)
 end
 
 function M.toggle_keys()
@@ -392,8 +392,17 @@ function M.open(current_note)
 		})
 	end
 	local function actions()
+		local browse = {
+			label = "瀏覽其他筆記 (→ / l)",
+			action = function()
+				pick("files")
+			end,
+		}
 		menu("筆記操作", {
 			{ label = "儲存", action = save },
+			browse,
+			{ label = "搜尋筆記全文", action = function() pick() end },
+			{ label = "筆記首頁", action = session.home },
 			{
 				label = "在下方新增段落",
 				action = function()
@@ -434,7 +443,7 @@ function M.open(current_note)
 			},
 			{ label = "原生按鍵 (:NotesKeys)", action = session.toggle },
 			{ label = "手把選單 (Space)", action = require("config.gamepad").open },
-		}, require("config.gamepad").open)
+		}, require("config.gamepad").open, browse)
 	end
 	local motion = { up = "gk", down = "gj", previous = "<C-u>", next = "<C-d>" }
 	dispatch = function(action)
@@ -568,7 +577,7 @@ function M.open(current_note)
 	bind({ "<Space>" }, function()
 		capture()
 	end)
-	bind({ "<Space><Space>" }, require("config.gamepad").open)
+	bind({ "<Space><Space>" }, require("config.gamepad").open, browse)
 	session.menu = function()
 		local b = api.nvim_get_current_buf()
 		enabled = true
