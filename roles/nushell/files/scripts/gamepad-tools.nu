@@ -129,7 +129,7 @@ def "menu git-actions" [root: path] {
   } else {
     ^timeout 0.25s git ...$args | complete
   })
-  if $status.exit_code != 0 { return [] }
+  if $status.exit_code != 0 { return null }
   let rows = ($status.stdout | lines)
   let staged = ($rows | where $it =~ '^[12u] [^.]' | length)
   let modified = ($rows | where $it =~ '^[12u] .[^.]' | length)

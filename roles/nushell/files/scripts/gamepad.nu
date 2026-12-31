@@ -917,31 +917,47 @@ def "menu frequent-variants" [rows: list<record>, home: list<record>] {
   }
 }
 
+# Parse each distinct command once, retaining every occurrence in history order.
+def "menu recommendation-rows" [project: path, --here, --prefix: string = ''] {
+  let child = $"($project | str trim -r -c '/')/"
+  let filtered = ($in | reverse | where {|row|
+    let cwd = ($row.cwd? | default '')
+    let text = ($row.command | str trim --left)
+    ($cwd == $project or (not $here and ($cwd | str starts-with $child))) and (
+      $text != '' and ($text | str starts-with $prefix) and ($text | str trim --right) !~ $MENU_LAUNCHER
+    )
+  } | take 500)
+  if ($filtered | is-empty) { return [] }
+  let keys = ($filtered | get command | uniq | each {|cmd|
+    let key = if $prefix == '' { menu command-group $cmd } else {
+      {group: ($cmd | str trim --left), program: (menu history-program $cmd)}
+    }
+    {command: $cmd, key: $key}
+  } | transpose --header-row --as-record)
+  $filtered | enumerate | each {|entry|
+    $entry.item | merge ($keys | get $entry.item.command) | insert position $entry.index
+  }
+}
+
 def "menu recommendations" [
   project: path, --here, --height: int = 24, --git-count: int = 0,
   --global-items: list<record> = [], --prefix: string = '', --exclude: list<string> = []
 ] {
+  $in | menu recommendation-rows $project --here=$here --prefix $prefix
+  | menu rank-recommendations $height $git_count $global_items $prefix $exclude
+}
+
+def "menu rank-recommendations" [
+  height: int, git_count: int, global_items: list<record>, prefix: string, exclude: list<string>
+] {
+  let rows = $in
   let now = ((date now | into int) // 1_000_000)
-  let child = $"($project | str trim -r -c '/')/"
   let expanded = $prefix != ''
   let portable = if $expanded {
     $global_items | where {|item| $item.command | str starts-with $prefix } | update group {|item| $item.command }
   } else {
     $global_items | uniq-by group
   }
-  let rows = ($in | reverse | where {|row|
-    let cwd = ($row.cwd? | default '')
-    let text = ($row.command | str trim --left)
-    ($cwd == $project or (not $here and ($cwd | str starts-with $child))) and (
-      $text != '' and ($text | str starts-with $prefix) and ($text | str trim --right) !~ $MENU_LAUNCHER
-    )
-  } | take 500 | enumerate | each {|entry|
-    let row = $entry.item
-    let key = if $expanded {
-      {group: ($row.command | str trim --left), program: (menu history-program $row.command)}
-    } else { menu command-group $row.command }
-    $row | merge $key | insert position $entry.index
-  })
   let limits = if $height < 24 {
     {最近: 3, 常用: 1}
   } else if $git_count >= 4 {
@@ -987,7 +1003,7 @@ def "menu recommendations" [
     let limit = if $section == 補足 { $capacity - ($picks | length) } else { $remaining | get $section }
     if $limit == 0 { continue }
     let candidates = if $section != 常用 {
-      $groups | sort-by position
+      $groups
     } else {
       $ranked | where count > 1
     }
@@ -1025,19 +1041,40 @@ def "menu recommendations" [
   $picks
 }
 
+def "menu project-rows" [project: path, here: bool, prefix: string] {
+  shell history-rows --project $project --here=$here --recommendations --prefix $prefix
+  | menu recommendation-rows $project --here=$here --prefix $prefix
+}
+
 def --env "menu actions" [--prefix: string = ''] {
   let root = (menu git-root)
   let project = ($root | default $env.PWD)
-  let git = if $root != null and ($prefix == '' or $prefix =~ '^\^?git(\s|$)') {
-    menu git-actions $root
-  } else { [] }
+  let need_git = $root != null and ($prefix == '' or $prefix =~ '^\^?git(\s|$)')
+  let cache = $env.GAMEPAD_GIT_CACHE?
+  let now = (date now)
+  let reuse = $need_git and $cache.root? == $root and $cache.at <= $now and $now - $cache.at < 1sec
+  # Only the parent updates session caches. Join both reads before applying
+  # Git exclusions and deciding how many recommendation slots are available.
+  let snapshot = if $need_git and not $reuse {
+    let results = ([git history] | par-each --threads 2 --keep-order {|task|
+      if $task == git { {git: (menu git-actions $root)} } else {
+        {rows: (menu project-rows $project false $prefix)}
+      }
+    })
+    $results.0 | merge $results.1
+  } else {
+    {git: (if $reuse { $cache.items } else { [] }), rows: (menu project-rows $project ($root == null) $prefix)}
+  }
+  if $need_git and not $reuse and $snapshot.git != null {
+    $env.GAMEPAD_GIT_CACHE = {root: $root, at: $now, items: $snapshot.git}
+  }
+  let git = ($snapshot.git | default [])
   # Keep argument-specific history, but show equivalent Git shortcuts only once.
   let excluded = ($git | where {|item| $item.command? != null }
     | each {|item| $item.equivalents | append $item.command } | flatten)
   let height = (try { (term size).rows } catch { 24 })
   let global = (menu global-commands | where command not-in $excluded)
-  let recent = (shell history-rows --project $project --here=($root == null) --recommendations --prefix $prefix
-    | menu recommendations $project --here=($root == null) --height $height --git-count ($git | length) --global-items $global --prefix $prefix --exclude $excluded)
+  let recent = ($snapshot.rows | menu rank-recommendations $height ($git | length) $global $prefix $excluded)
   # Offer only templates relevant to a typed program or a visible recommendation.
   let templates = (menu configured-templates | where {|item|
     let lead = ($item.command | split row '{{' | first | str trim)

@@ -148,9 +148,12 @@ tmux and nvim actions when the executables are absent, and snippets when the
 command line is blank. Project tools appear for supported task files or a
 matching project command among the latest 500 project history entries.
 An empty command line or a Git prefix shows relevant Git status actions on the
-home screen. Equivalent history suggestions are omitted. Switch branches under
-Git tools. When no recommendations, templates or Git actions match, Esc opens the
-tools menu directly, even if you have typed a prefix.
+home screen. The menu reads Git status and prepares history in parallel.
+A successful status check is reused for up to one second in the same Git
+worktree, so a recent change may take a second to appear. Failed checks are
+retried on the next relevant opening. Equivalent history suggestions are
+omitted. Switch branches under Git tools. When no recommendations, templates
+or Git actions match, Esc opens the tools menu directly, even with a prefix.
 
 | Tools menu | Keyboard and controller navigation |
 | --- | --- |

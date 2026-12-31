@@ -198,6 +198,65 @@ class ToolTests(unittest.TestCase):
         self.assertIn('提交已暫存變更…', rows)
         self.assertEqual(before, self.git('status', '--porcelain'))
 
+    def test_git_cache_reuses_clean_status_expires_and_respects_project(self):
+        log = self.base / 'calls'
+        env = self.stub('git', f"""
+import os, sys
+from pathlib import Path
+if 'status' in sys.argv:
+    with open({str(log)!r}, 'a') as stream:
+        stream.write(os.getcwd() + '\\n')
+else:
+    print(os.getcwd())
+""")
+        self.nu("""
+            menu actions | ignore
+            menu actions --prefix 'git ' | ignore
+            $env.GAMEPAD_GIT_CACHE.at = (date now) - 2sec
+            menu actions --prefix 'go ' | ignore
+            menu actions | ignore
+            cd src
+            menu actions | ignore
+            menu actions | length
+        """, env=env)
+        self.assertEqual(log.read_text().splitlines(), [str(self.root), str(self.root), str(self.child)])
+
+    def test_failed_status_is_retried_and_cached_actions_still_filter_history(self):
+        log = self.base / 'calls'
+        env = self.stub('git', f"""
+import os, sys
+from pathlib import Path
+if 'status' in sys.argv:
+    log = Path({str(log)!r})
+    with log.open('a') as stream:
+        stream.write('x')
+    if log.read_text() == 'x':
+        sys.exit(1)
+    print('1 .M tracked')
+else:
+    print(os.getcwd())
+""")
+        env['NU_HISTORY_DATABASE'] = self.global_history([
+            ('git diff', str(self.root), 0), ('git diff --stat', str(self.root), 0)
+        ])['NU_HISTORY_DATABASE']
+        first, second, cached = self.nu("""
+            let first = (menu actions | get label)
+            let second = (menu actions | get label)
+            let cached = (menu actions --prefix 'git ' | get label)
+            [$first $second $cached]
+        """, env=env)
+        self.assertEqual(first, ['git diff --stat  〔最近〕 · 2 種參數', '其他工具…'])
+        self.assertIn('1 個檔案已修改 → 看差異', second)
+        self.assertEqual(cached, ['git diff --stat  〔最近〕', '1 個檔案已修改 → 看差異', '其他工具…'])
+        self.assertEqual(log.read_text(), 'xx')
+
+    def test_repeated_commands_keep_positions_and_literal_keys(self):
+        commands = ['git log', '123', 'tool.name', 'git log', 'tool.name', 'A', 'a']
+        rows = self.nu(json.dumps(commands) + ' | each {|cmd| {command: $cmd, cwd: $env.PWD} } '
+                       '| menu recommendation-rows $env.PWD | select position group')
+        self.assertEqual(rows, [{'position': i, 'group': cmd}
+                                for i, cmd in enumerate(reversed(commands))])
+
     @unittest.skipUnless(shutil.which('timeout'), 'requires timeout')
     def test_slow_status_is_skipped_after_one_attempt(self):
         log = self.base / 'calls'
