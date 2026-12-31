@@ -2,6 +2,8 @@
 
 先建立 `~/notes`，或在 `~/.vim_custom.vim` 指定現有資料夾，例如 `let g:notes_root = expand('~/Documents/notes')`。SSH 使用遠端主機的檔案。先在測試目錄試用。
 
+在可編輯的一般檔案或空白 Buffer 中，按 **Space Space Enter** 即可在游標前輸入（原生 `i`）。按 **Space Space ↓ Enter** 開始逐字選取（原生 `v`），方向鍵調整範圍。兩者皆可按 Esc 返回一般模式。
+
 一般模式按 **Space Space →** 或執行 `:NotesBrowse`。進入後全用單鍵。原本的 Leader（逗號）、LocalLeader（空格）、程式編輯和終端按鍵不變。
 
 ## 最常用的流程
