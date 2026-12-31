@@ -80,8 +80,8 @@ local windows = {}
 local function native(keys)
 	api.nvim_feedkeys(vim.keycode(keys), "in", false)
 end
-local function menu(title, items)
-	require("config.gamepad").choose(title, items)
+local function menu(title, items, switch_menu)
+	require("config.gamepad").choose(title, items, switch_menu)
 end
 
 function M.toggle_keys()
@@ -91,7 +91,31 @@ function M.toggle_keys()
 	end
 end
 
-function M.open()
+local function notes_root()
+	return uv.fs_realpath(vim.fs.normalize(vim.g.notes_root or "~/notes"))
+end
+
+function M.is_note(buf)
+	local path = api.nvim_buf_get_name(buf)
+	if vim.bo[buf].buftype ~= "" or not path:lower():match("%.md$") then
+		return false
+	end
+	local root = notes_root()
+	local dir = uv.fs_realpath(vim.fs.dirname(path))
+	return root
+		and dir
+		and (dir == root or vim.fs.relpath(root, dir) ~= nil)
+		and (not uv.fs_lstat(path) or uv.fs_realpath(path) == path)
+end
+
+function M.menu()
+	if not M.is_note(0) then
+		return vim.notify("請先開啟筆記目錄中的 Markdown 檔案", vim.log.levels.WARN)
+	end
+	M.open(true)
+end
+
+function M.open(current_note)
 	local win = api.nvim_get_current_win()
 	if api.nvim_win_get_config(win).relative ~= "" then
 		return vim.notify("請在一般視窗開啟筆記")
@@ -100,9 +124,12 @@ function M.open()
 		return vim.notify("請先儲存目前的暫存內容")
 	end
 	if windows[win] then
+		if current_note then
+			return windows[win].menu()
+		end
 		return windows[win].home()
 	end
-	local root = uv.fs_realpath(vim.fs.normalize(vim.g.notes_root or "~/notes"))
+	local root = notes_root()
 	if not root or fn.isdirectory(root) ~= 1 then
 		return vim.notify("請建立 ~/notes 或設定 g:notes_root", vim.log.levels.WARN)
 	end
@@ -406,7 +433,8 @@ function M.open()
 				end,
 			},
 			{ label = "原生按鍵 (:NotesKeys)", action = session.toggle },
-		})
+			{ label = "手把選單 (Space)", action = require("config.gamepad").open },
+		}, require("config.gamepad").open)
 	end
 	local motion = { up = "gk", down = "gj", previous = "<C-u>", next = "<C-d>" }
 	dispatch = function(action)
@@ -416,6 +444,8 @@ function M.open()
 			exit()
 		elseif action == "back" then
 			navigate(back)
+		elseif action == "gamepad" then
+			require("config.gamepad").open()
 		elseif action == "actions" then
 			actions()
 		elseif action == "selection" then
@@ -523,7 +553,7 @@ function M.open()
 	end
 	local function bind(keys, callback)
 		for _, key in ipairs(keys) do
-			vim.keymap.set("n", key, callback, { buffer = home, nowait = true, silent = true })
+			vim.keymap.set("n", key, callback, { buffer = home, nowait = key ~= "<Space>", silent = true })
 		end
 	end
 	bind({ "<CR>" }, function()
@@ -538,12 +568,23 @@ function M.open()
 	bind({ "<Space>" }, function()
 		capture()
 	end)
+	bind({ "<Space><Space>" }, require("config.gamepad").open)
+	session.menu = function()
+		local b = api.nvim_get_current_buf()
+		enabled = true
+		track(b, notes[b] or {})
+		actions()
+	end
 	session.home = function()
 		enabled = true
 		navigate(show_home)
 	end
 	bind({ "<Esc>", "<BS>", "<Left>", "h" }, exit)
-	show_home()
+	if current_note then
+		session.menu()
+	else
+		show_home()
+	end
 end
 
 return M

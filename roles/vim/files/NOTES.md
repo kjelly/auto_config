@@ -4,6 +4,12 @@
 
 在一般視窗按 **Space Space →**、**Space Space l** 或輸入 `:NotesBrowse`。首頁和 Markdown 檔案直接在目前視窗切換，不開新分頁或分割窗。只有操作選單和 fzf 選擇器會暫時浮出。
 
+## 開啟選單
+
+在筆記一般模式按 Space 開啟筆記操作，連按兩次 Space 開啟手把選單。首頁單按 Space 仍可快速記錄，等候時間沿用 timeoutlen。筆記操作與手把主選單之間可單按 Space 互切，第二下較慢時也能從筆記操作切到手把選單。
+
+直接以 `:edit`、`:Note` 或其他選擇器開啟筆記目錄內的 Markdown 時，按 Space Space 進入手把選單，再按 Space 切到筆記操作。也可以執行 `:NotesMenu` 或 `:GamepadMenu`。這些入口不會重新開檔或覆蓋未儲存文字。若正在輸入，請先按一次 Esc 回一般模式。
+
 ## 進入、返回和退出
 
 | 位置 | 操作 |

@@ -37,6 +37,10 @@ function M.attach(buf, dispatch)
 		bind("n", key, action)
 	end
 	bind("x", "<Space>", "selection")
+	-- Keep both lengths in the same local mapping table. Space remains
+	-- a prefix for LocalLeader as well as the gamepad menu.
+	bind("n", "<Space><Space>", "gamepad")
+	bind("x", "<Space><Space>", "gamepad")
 	return function()
 		if not api.nvim_buf_is_valid(buf) then
 			return

@@ -47,7 +47,7 @@ local function restore(ctx, selection)
 end
 
 -- A normal-mode float keeps the menu usable with a gamepad without a search prompt.
-local function choose(ctx, title, items, shortcut)
+local function choose(ctx, title, items, shortcut, switch_menu)
 	local buf = api.nvim_create_buf(false, true)
 	local labels, width = {}, 44
 	for i, item in ipairs(items) do
@@ -120,6 +120,11 @@ local function choose(ctx, title, items, shortcut)
 			move(-1)
 		end)
 	end
+	if switch_menu then
+		map("<Space>", function()
+			finish({ action = switch_menu })
+		end)
+	end
 	if shortcut then
 		local function open_shortcut()
 			finish(shortcut)
@@ -156,8 +161,8 @@ local function choose(ctx, title, items, shortcut)
 end
 
 -- Allow other controller surfaces to reuse the same transient menu.
-function M.choose(title, items)
-	choose(context(), title, items)
+function M.choose(title, items, switch_menu)
+	choose(context(), title, items, nil, switch_menu)
 end
 
 local function copy(text, kind, label)
@@ -355,10 +360,18 @@ function M.open()
 		end }
 		table.insert(items, notes)
 	end
-	choose(ctx, "手把選單", items, notes)
+	local switch_menu
+	if not ctx.mode and require("config.notes").is_note(ctx.buf) then
+		switch_menu = require("config.notes").menu
+		table.insert(items, { label = "筆記操作 (Space)", action = switch_menu })
+	end
+	choose(ctx, "手把選單", items, notes, switch_menu)
 end
 
 function M.setup()
+	api.nvim_create_user_command("NotesMenu", function()
+		require("config.notes").menu()
+	end, { desc = "開啟目前筆記的操作選單", force = true })
 	api.nvim_create_user_command("NotesKeys", function()
 		require("config.notes").toggle_keys()
 	end, { desc = "切換筆記手把與原生按鍵", force = true })
