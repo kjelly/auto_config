@@ -1043,9 +1043,11 @@ function M.open(key, lines, gamepad)
 	end)
 	bind({ "<LeftMouse>" }, function()
 		local pos = fn.getmousepos()
-		if pos.winid == win and home_items[pos.line] then
-			choices[home_items[pos.line][1]](enabled)
+		-- Below the list the position clamps to the last item, so compare rows.
+		if pos.winid == win and fn.screenpos(win, pos.line, 1).row == pos.screenrow then
+			return choices[home_items[pos.line][1]](enabled)
 		end
+		native("<LeftMouse>")
 	end)
 	for _, item in ipairs(home_items) do
 		local shortcut = item[1]

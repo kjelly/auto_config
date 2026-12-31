@@ -102,6 +102,26 @@ local function test_input()
 		end
 		await("vim.bo.filetype ~= 'gamepad-menu'")
 		assert(rpc("get_current_line") == "[[甲/說 明]]")
+		-- Blank space and other windows must keep their native click behavior.
+		-- A draft makes the last home item open immediately if it is hit by mistake.
+		lua([[
+			vim.cmd.write()
+			local draft = vim.fn.bufadd(vim.g.notes_root .. "/draft.md")
+			vim.fn.bufload(draft)
+			vim.api.nvim_buf_set_lines(draft, 0, -1, false, { "draft" })
+			vim.cmd.vsplit()
+			vim.cmd.NotesBrowse()
+			Home = vim.api.nvim_get_current_win()
+		]])
+		for _, case in ipairs({ { 30, 2, "true" }, { 5, 28, "false" } }) do
+			lua("vim.api.nvim_set_current_win(Home) vim.cmd.redraw()")
+			for _, event in ipairs({ "press", "release" }) do
+				rpc("input_mouse", "left", event, "", 0, case[1], case[2])
+			end
+			vim.wait(100)
+			await("(vim.api.nvim_get_current_win() == Home) == " .. case[3])
+			assert(lua("return vim.bo[vim.api.nvim_win_get_buf(Home)].filetype") == "notes-home")
+		end
 	end, debug.traceback)
 	fn.jobstop(child)
 	fn.jobwait({ child }, 1000)
@@ -196,6 +216,44 @@ local function test()
 	select("確認搬移")
 	assert(table.remove(warnings):find("重新預覽") and fn.filereadable(root .. "/archive/入口.md") == 0)
 	assert(api.nvim_buf_get_lines(draft, 3, 4, false)[1]:find("再改"))
+	-- Every moved note stays writable, including one that links to itself.
+	local own = edit(fixture("inbox/自己.md", { "# [草稿] TCP/IP", "[[自己]] 見此" }))
+	press(",nM")
+	select("knowledge/-草稿- TCP-IP.md")
+	select("確認搬移")
+	local moved = api.nvim_buf_get_name(own)
+	assert(#warnings == 0 and not vim.bo.modified, vim.inspect(warnings))
+	assert(fn.readfile(moved)[2]:find("[[knowledge/-草稿- TCP-IP]]", 1, true))
+	vim.cmd("silent write")
+	vim.cmd.buffer(src)
+	vim.cmd("silent write")
+	assert(fn.readfile(api.nvim_buf_get_name(src))[14]:find("乙"))
+	assert(fn.delete(moved) == 0)
+	vim.cmd.bwipeout(own)
+
+	local notes_index = require("config.notes_index")
+	local syntax = fixture("語法.md", {
+		"# TCP/IP",
+		"- [ ] 外",
+		"    - [ ] 內",
+		"\t- [x] 內二",
+		"",
+		"段落",
+		"",
+		"    - [ ] 程式碼",
+		"```x``` 行內",
+		"- [ ] 尾",
+	})
+	local data, found = notes_index.read(root), {}
+	assert(notes_index.resolve(data, "TCP/IP").path == syntax)
+	for _, task in ipairs(data.tasks) do
+		if task.item.path == syntax then
+			table.insert(found, task.line)
+		end
+	end
+	assert(vim.deep_equal(found, { 2, 3, 4, 10 }), vim.inspect(found))
+	fn.delete(syntax)
+	print("PASS moved notes stay writable, bracketed names, nested tasks and inline fences")
 	print("PASS preview, cancel, confirmed move, stale preview and clean vs unsaved sources")
 
 	for _, size in ipairs({ { 32, 48 }, { 68, 12 }, { 120, 40 } }) do

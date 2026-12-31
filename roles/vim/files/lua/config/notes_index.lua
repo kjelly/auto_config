@@ -64,7 +64,10 @@ end
 function M.resolve(index, name)
 	name = stem(vim.trim(name))
 	if name:find("/", 1, true) then
-		return index.paths[(name:gsub("^%./", ""))]
+		local item = index.paths[(name:gsub("^%./", ""))]
+		if item then
+			return item
+		end
 	end
 	return index.aliases[name]
 end
@@ -82,21 +85,28 @@ function M.complete(root)
 end
 
 -- Mask code with spaces so byte offsets still address the original UTF-8 text.
+-- Indented lines are code only outside a list, so nested items stay visible.
 local function prose(lines, visit)
-	local fence
+	local fence, list
 	for row, line in ipairs(lines) do
-		local mark = line:match("^%s*(```+)") or line:match("^%s*(~~~+)")
+		local mark = line:match("^%s*(```+)[^`]*$") or line:match("^%s*(~~~+)")
 		if fence then
 			if mark and mark:sub(1, #fence) == fence and vim.trim(line) == mark then
 				fence = nil
 			end
 		elseif mark then
 			fence = mark
-		elseif not line:match("^    ") and not line:match("^\t") then
-			local text = line:gsub("((`+).-%2)", function(code)
-				return string.rep(" ", #code)
-			end)
-			visit(row, line, text)
+		else
+			local indented = line:match("^    ") or line:match("^\t")
+			if not indented and line:match("%S") then
+				list = line:match("^%s*[-+*]%s") or line:match("^%s*%d+[.)]%s") or (list and line:match("^%s"))
+			end
+			if list or not indented then
+				local text = line:gsub("((`+).-%2)", function(code)
+					return string.rep(" ", #code)
+				end)
+				visit(row, line, text)
+			end
 		end
 	end
 end

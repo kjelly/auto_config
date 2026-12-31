@@ -171,7 +171,7 @@ function M.all(root)
 end
 
 function M.suggest(path)
-	local name = M.describe(path).title:gsub("%.[mM][dD]$", ""):gsub('[/\\:*?"<>|]', "-"):gsub("^%.+", "")
+	local name = M.describe(path).title:gsub("%.[mM][dD]$", ""):gsub('[/\\:*?"<>|%[%]]', "-"):gsub("^%.+", "")
 	return (name == "" and "筆記" or name) .. ".md"
 end
 
@@ -185,8 +185,8 @@ function M.move(root, buf, name)
 		"請先儲存筆記"
 	)
 	assert(
-		name ~= "" and not name:match("^[/%.]") and not name:find("/%.") and not name:find("[\\%c]"),
-		"請輸入庫內相對路徑"
+		name ~= "" and not name:match("^[/%.]") and not name:find("/%.") and not name:find("[\\%c%[%]]"),
+		"請輸入庫內相對路徑，不含方括號"
 	)
 	local path = vim.fs.joinpath(root, name:lower():match("%.md$") and name or name .. ".md")
 	prepare(root, path)
@@ -204,6 +204,12 @@ function M.move(root, buf, name)
 		uv.fs_unlink(path)
 		error(reason)
 	end
+	-- Renaming a buffer makes every later :write fail with E13. An intercepted
+	-- write! clears that flag without touching the disk or the modified state.
+	api.nvim_create_autocmd("BufWriteCmd", { buffer = buf, once = true, callback = function() end })
+	api.nvim_buf_call(buf, function()
+		vim.cmd("silent write!")
+	end)
 	return path
 end
 
