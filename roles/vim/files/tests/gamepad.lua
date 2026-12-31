@@ -229,6 +229,7 @@ check("save acts on the source file", function()
 	select_item("儲存檔案")
 	assert(vim.fn.readfile(path)[1] == "saved using gamepad")
 	assert(not vim.bo.modified)
+	api.nvim_buf_delete(0, {})
 	vim.fn.delete(path)
 end)
 check("select raw terminals and switch back without closing them", function()
@@ -261,6 +262,21 @@ check("select raw terminals and switch back without closing them", function()
 	api.nvim_set_current_win(editor_win)
 	api.nvim_win_close(terminal_win, true)
 	api.nvim_buf_delete(terminal_buf, { force = true })
+end)
+check("Alt+D uses the original terminal mapping from the source window", function()
+	vim.cmd.source(root .. "/lua/config/keymaps.vim")
+	scratch()
+	vim.bo.filetype = "terminal"
+	local origin = api.nvim_get_current_buf()
+	local offset
+	local previous = _G.FloatermNext
+	_G.FloatermNext = function(delta)
+		assert(api.nvim_get_current_buf() == origin)
+		offset = delta
+	end
+	press("<Space><Space><Up><CR>")
+	_G.FloatermNext = previous
+	assert(offset == -1, "expected the previous terminal")
 end)
 local failed = 0
 for _, result in ipairs(checks) do

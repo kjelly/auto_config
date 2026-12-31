@@ -76,7 +76,7 @@ vim.api.nvim_set_keymap("n", "<Leader>esn", "", {
 	noremap = true,
 	desc = "Edit workspace note",
 	callback = function()
-		pcall(EditFile, getWorkspaceVimPath("md"))
+		require("config.notes").open("g")
 	end,
 })
 
@@ -84,7 +84,7 @@ vim.api.nvim_set_keymap("n", "<Leader>ess", "", {
 	noremap = true,
 	desc = "Search the workspace",
 	callback = function()
-		require("fzf-lua").live_grep({ cwd = WorkspacePath })
+		require("fzf-lua").live_grep({ cwd = require("config.notes").root() })
 	end,
 })
 

@@ -17,14 +17,7 @@ function! FindFileInTree()
 endfunction
 
 function! EditTodayNote() abort
-  let l:directory = expand('~/notes/journals/')
-  call mkdir(l:directory, 'p')
-  let l:file = l:directory . strftime('%Y-%m-%d.md')
-  let l:template = expand('~/notes/templates/daily template.md')
-  if !filereadable(l:file) && filereadable(l:template)
-    call writefile(readfile(l:template), l:file)
-  endif
-  execute 'edit' fnameescape(l:file)
+  lua require("config.notes").open("d")
 endfunction
 
 augroup ConfigBasic
@@ -95,8 +88,8 @@ command! Vifm lua KillAndRerunTerm('vifm', 'vifm -c only', {shell=true})
 command! NNN lua KillAndRerunTerm('nnn', 'nnn', {shell=true})
 command! FFF lua KillAndRerunTerm('fff', 'fff', {shell=true})
 
-command! -nargs=* NoteSearch lua require('fzf-lua').live_grep({cwd=vim.fn.expand('~/notes'), search=<q-args>})
-command! Note lua require('fzf-lua').files({cwd=vim.fn.expand('~/notes')})
+command! -nargs=* NoteSearch lua require('fzf-lua').live_grep({cwd=require('config.notes').root(), search=<q-args>})
+command! Note lua require('fzf-lua').files({cwd=require('config.notes').root()})
 
 command! DisableTmuxKey
          \ call jobstart('set-tmux-prefix -k F1 -t 20', {

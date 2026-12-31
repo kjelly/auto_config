@@ -70,7 +70,8 @@ local function choose(ctx, title, items, shortcut, switch_menu)
 		col = math.max(0, math.floor((vim.o.columns - width - 2) / 2)),
 		title = " " .. title .. " ",
 		title_pos = "center",
-		footer = shortcut and " ↑↓/jk 選擇 · →/l 筆記 · ←/h 返回 · Enter 執行 " or " ↑↓/jk 選擇 · Enter 執行 · ←/h 返回 ",
+		footer = shortcut and " ↑↓選擇  →筆記  Enter執行  ←返回 "
+			or " ↑↓ 選擇 · Enter 執行 · ← 返回 ",
 		footer_pos = "center",
 	})
 	active_menu = win
@@ -91,7 +92,7 @@ local function choose(ctx, title, items, shortcut, switch_menu)
 		if return_focus == false then
 			return
 		end
-		vim.schedule(function()
+		local function run()
 			if not restore(ctx, not item or item.reselect) then
 				return
 			end
@@ -101,7 +102,13 @@ local function choose(ctx, title, items, shortcut, switch_menu)
 					vim.notify("手把選單：" .. tostring(err), vim.log.levels.ERROR)
 				end
 			end
-		end)
+		end
+		-- Open the home screen before the next queued controller key is read.
+		if item and item.immediate then
+			run()
+		else
+			vim.schedule(run)
+		end
 	end
 	local function move(delta)
 		local row = api.nvim_win_get_cursor(win)[1]
@@ -139,6 +146,13 @@ local function choose(ctx, title, items, shortcut, switch_menu)
 		map(key, function()
 			finish()
 		end)
+	end
+	for _, item in ipairs(items) do
+		if item.key then
+			map(item.key, function()
+				finish(item)
+			end)
+		end
 	end
 	api.nvim_create_autocmd("WinLeave", {
 		buffer = buf,
@@ -242,6 +256,23 @@ local function jump(keys)
 	end
 end
 
+function M.alt_d_item()
+	local terminal = vim.bo.filetype == "terminal"
+	return {
+		label = terminal and "上一個 Terminal (Alt+D)" or "切回上一個 Buffer (Alt+D)",
+		action = function()
+			if not terminal and vim.fn.bufnr("#") == -1 then
+				return vim.notify("沒有上一個 Buffer")
+			end
+			if vim.tbl_isempty(vim.fn.maparg("<M-d>", "n", false, true)) then
+				return vim.notify("找不到 Alt+D 快捷鍵", vim.log.levels.WARN)
+			end
+			-- Use the actual expression mapping after restoring the source window.
+			vim.cmd.normal({ args = { vim.keycode("<M-d>") } })
+		end,
+	}
+end
+
 local navigation = {
 	{ label = "切換 Buffer", action = picker("FzfBuffer", "FzfLua buffers") },
 	{ label = "開啟檔案", action = picker("FindFileCwd", "FzfLua files") },
@@ -297,11 +328,7 @@ function M.open()
 		choose(ctx, "復原、重做與關閉", editing)
 	end)
 	add("編輯工作區筆記 (,esn)", function()
-		local mapping = vim.fn.maparg((vim.g.mapleader or "\\") .. "esn", "n", false, true)
-		if type(mapping.callback) ~= "function" then
-			error("找不到工作區筆記快捷鍵")
-		end
-		mapping.callback()
+		require("config.notes").open("g", nil, true)
 	end)
 	add("開始整行選取", function()
 		vim.cmd.normal({ args = { "V" }, bang = true })
@@ -355,9 +382,13 @@ function M.open()
 	end
 	local notes
 	if not ctx.mode then
-		notes = { label = "瀏覽筆記 →", action = function()
-			require("config.notes").open()
-		end }
+		notes = {
+			label = "瀏覽筆記 →",
+			immediate = true,
+			action = function()
+				require("config.notes").open()
+			end,
+		}
 		table.insert(items, notes)
 	end
 	local switch_menu
@@ -365,19 +396,20 @@ function M.open()
 		switch_menu = require("config.notes").menu
 		table.insert(items, { label = "筆記操作 (Space)", action = switch_menu })
 	end
+	add(ctx.mode and "追加選取文字到筆記 (,ne)" or "快速追加到筆記 (,ne)", function()
+		local notes_api = require("config.notes")
+		local lines = ctx.mode and notes_api.excerpt(ctx.text, ctx.anchor[2], ctx.cursor[1]) or nil
+		notes_api.open("e", lines, true)
+	end)
+	if not ctx.mode then
+		-- Up wraps from the first item, regardless of the buffer type.
+		table.insert(items, M.alt_d_item())
+	end
 	choose(ctx, "手把選單", items, notes, switch_menu)
 end
 
 function M.setup()
-	api.nvim_create_user_command("NotesMenu", function()
-		require("config.notes").menu()
-	end, { desc = "開啟目前筆記的操作選單", force = true })
-	api.nvim_create_user_command("NotesKeys", function()
-		require("config.notes").toggle_keys()
-	end, { desc = "切換筆記手把與原生按鍵", force = true })
-	api.nvim_create_user_command("NotesBrowse", function()
-		require("config.notes").open()
-	end, { desc = "瀏覽本機筆記", force = true })
+	require("config.notes").setup()
 	vim.keymap.set({ "n", "x" }, "<Space><Space>", M.open, { silent = true, desc = "手把選單" })
 	api.nvim_create_user_command("GamepadMenu", M.open, { desc = "開啟手把選單", force = true })
 end

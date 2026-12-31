@@ -1,5 +1,6 @@
 -- Keep the picker transient; the selected note opens in its owning split.
 local api = vim.api
+local library = require("config.notes_library")
 local M = {}
 
 local function modified(root)
@@ -31,7 +32,7 @@ local function return_to(win, buf, fn)
 end
 
 -- Use numeric indices so duplicate headings and colons in paths are unambiguous.
-function M.list(title, items, select)
+function M.list(title, items, select, opts)
 	if #items == 0 then
 		return vim.notify("沒有" .. title)
 	end
@@ -40,22 +41,32 @@ function M.list(title, items, select)
 	for i, item in ipairs(items) do
 		labels[i] = i .. "  " .. item.label
 	end
-	require("fzf-lua").fzf_exec(labels, {
-		no_hide = true,
-		prompt = title .. " > ",
-		previewer = false,
-		fzf_opts = { ["--no-sort"] = true, ["--no-multi"] = true },
-		actions = {
-			enter = function(rows)
-				local item = items[tonumber((rows[1] or ""):match("^%d+"))]
-				if item then
-					return_to(win, buf, function()
-						select(item)
-					end)
-				end
-			end,
-		},
-	})
+	local function selected(rows)
+		return items[tonumber((rows[1] or ""):match("^%d+"))]
+	end
+	opts = opts
+		or {
+			no_hide = true,
+			prompt = title .. " > ",
+			fzf_opts = { ["--no-sort"] = true, ["--no-multi"] = true },
+			actions = {},
+		}
+	opts.previewer = false
+	if items[1].path then
+		opts.preview = function(rows)
+			return library.preview(selected(rows))
+		end
+		opts.fzf_opts["--preview-window"] = vim.o.columns < 115 and "down:40%:wrap" or "right:42%:wrap"
+	end
+	opts.actions.enter = function(rows, o)
+		local item = selected(rows)
+		if item then
+			return_to(win, buf, function()
+				select(item, o and o.last_query or "")
+			end)
+		end
+	end
+	require("fzf-lua").fzf_exec(labels, opts)
 end
 
 function M.pick(root, win, open, mode, query)
@@ -69,7 +80,7 @@ function M.pick(root, win, open, mode, query)
 	if mode == "lines" and #buffers == 0 then
 		mode = "live_grep"
 	end
-	local names = { live_grep = "全文", files = "檔名", lines = "未儲存" }
+	local names = { live_grep = "全文", files = "標題／檔名", lines = "未儲存" }
 	local next_mode = ({ live_grep = "files", files = #buffers > 0 and "lines" or "live_grep", lines = "live_grep" })[mode]
 	local buf = api.nvim_win_get_buf(win)
 	local function back(fn)
@@ -85,7 +96,7 @@ function M.pick(root, win, open, mode, query)
 		fzf_opts = {
 			["--multi"] = false,
 			["--no-multi"] = true,
-			["--header"] = "Tab " .. names[next_mode] .. " · Enter 開啟 · Esc 返回",
+			["--header"] = "Tab" .. names[next_mode] .. " Enter開啟 Esc返回",
 		},
 		actions = {
 			["enter"] = function(selected, o)
@@ -121,7 +132,12 @@ function M.pick(root, win, open, mode, query)
 			"--column --line-number --no-heading --color=always --fixed-strings -i --no-ignore --iglob '*.md' -e"
 	elseif mode == "files" then
 		opts.query = query
-		opts.cmd = "rg --files --no-ignore --iglob '*.md'"
+		return M.list("筆記", library.all(root), function(item, last)
+			item.resume = function()
+				M.pick(root, win, open, mode, last)
+			end
+			open(item)
+		end, opts)
 	else
 		opts.query = query
 		opts.buffers = buffers
