@@ -1051,8 +1051,14 @@ def --env "menu cached-git-root" [] {
   let now = (date now)
   let key = {cwd: $env.PWD, git_dir: $env.GIT_DIR?, work_tree: $env.GIT_WORK_TREE?}
   let cache = $env.GAMEPAD_ROOT_CACHE?
-  if $cache.key? == $key and $cache.at <= $now and $now - $cache.at < 1sec {
-    return $cache.root
+  if $cache.key? == $key and $cache.at <= $now {
+    let age = $now - $cache.at
+    if $cache.root == null {
+      if $age < 10sec { return null }
+    } else if $age < 5min and ($cache.root | path join '.git' | path exists) {
+      # Linked worktrees have a .git file instead of a directory.
+      return $cache.root
+    }
   }
   let root = (menu git-root)
   $env.GAMEPAD_ROOT_CACHE = {key: $key, at: $now, root: $root}
@@ -1078,13 +1084,13 @@ def --env "menu actions" [--prefix: string = ''] {
   let need_git = $root != null and ($prefix == '' or $prefix =~ '^\^?git(\s|$)')
   let cache = $env.GAMEPAD_GIT_CACHE?
   let now = (date now)
-  let reuse = $need_git and $cache.root? == $root and $cache.at <= $now and $now - $cache.at < 1sec
+  let reuse = $need_git and $cache.root? == $root and $cache.at <= $now and $now - $cache.at < 3sec
   let height = (try { (term size).rows } catch { 24 })
   let global = (menu global-commands)
   let revision = (menu history-revision)
   let key = {cwd: $env.PWD, root: $root, prefix: $prefix, height: $height, history: $revision, global: $global}
   let saved = $env.GAMEPAD_RECOMMENDATION_CACHE?
-  let candidate = $revision != null and $saved.key? == $key and $saved.at <= $now and $now - $saved.at < 5sec
+  let candidate = $revision != null and $saved.key? == $key and $saved.at <= $now and $now - $saved.at < 60sec
 
   # On a cold read prepare history alongside Git. On a possible hit only
   # refresh expired Git status, then compare the actual actions before reuse.

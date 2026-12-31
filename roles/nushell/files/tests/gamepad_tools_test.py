@@ -199,6 +199,7 @@ class ToolTests(unittest.TestCase):
         self.assertEqual(before, self.git('status', '--porcelain'))
 
     def test_git_root_cache_tracks_directory_and_expires(self):
+        (self.root / '.git').touch()  # A linked worktree uses a file.
         log = self.base / 'roots'
         env = self.stub('git', f"""
 import os
@@ -208,14 +209,29 @@ print(os.getcwd())
 """)
         roots = self.nu("""
             let first = (menu cached-git-root)
+            $env.GAMEPAD_ROOT_CACHE.at = (date now) - 299sec
             let second = (menu cached-git-root)
-            $env.GAMEPAD_ROOT_CACHE.at = (date now) - 2sec
+            $env.GAMEPAD_ROOT_CACHE.at = (date now) - 300sec
             let expired = (menu cached-git-root)
             cd src
             [$first $second $expired (menu cached-git-root)]
         """, env=env)
         self.assertEqual(roots, [str(self.root)] * 3 + [str(self.child)])
         self.assertEqual(log.read_text().splitlines(), [str(self.root)] * 2 + [str(self.child)])
+
+    def test_git_root_cache_detects_removed_metadata_and_short_negative_ttl(self):
+        self.repository()
+        result = self.nu("""
+            let initial = (menu cached-git-root)
+            mv .git saved-metadata
+            let removed = (menu cached-git-root)
+            mv saved-metadata .git
+            $env.GAMEPAD_ROOT_CACHE.at = (date now) - 9sec
+            let negative = (menu cached-git-root)
+            $env.GAMEPAD_ROOT_CACHE.at = (date now) - 10sec
+            [$initial $removed $negative (menu cached-git-root)]
+        """)
+        self.assertEqual(result, [str(self.root), None, None, str(self.root)])
 
     def test_recommendation_cache_tracks_history_edits_and_new_ids(self):
         env = self.global_history([('old', str(self.root), 0)])
@@ -224,6 +240,7 @@ print(os.getcwd())
             db.execute('PRAGMA journal_mode=WAL')
             result = self.nu("""
                 let first = (menu actions | get 0.command)
+                $env.GAMEPAD_RECOMMENDATION_CACHE.at = (date now) - 59sec
                 let at = $env.GAMEPAD_RECOMMENDATION_CACHE.at
                 menu actions | ignore
                 let reused = $at == $env.GAMEPAD_RECOMMENDATION_CACHE.at
@@ -231,7 +248,7 @@ print(os.getcwd())
                 let updated = (menu actions | get 0.command)
                 open $env.NU_HISTORY_DATABASE | query db "INSERT INTO history (command_line,cwd,exit_status) VALUES ('added',?,0)" --params [$env.PWD] | ignore
                 let added = (menu actions | get 0.command)
-                $env.GAMEPAD_RECOMMENDATION_CACHE.at = (date now) - 6sec
+                $env.GAMEPAD_RECOMMENDATION_CACHE.at = (date now) - 60sec
                 let expired = $env.GAMEPAD_RECOMMENDATION_CACHE.at
                 menu actions | ignore
                 [$first $reused $updated $added ($expired != $env.GAMEPAD_RECOMMENDATION_CACHE.at)]
@@ -247,7 +264,7 @@ print(os.getcwd())
         result = self.nu("""
             let before = (menu actions | get label)
             'changed' | save -f old.txt
-            $env.GAMEPAD_GIT_CACHE.at = (date now) - 2sec
+            $env.GAMEPAD_GIT_CACHE.at = (date now) - 3sec
             let changed = (menu actions | get label)
             '[]' | save -f ($env.GAMEPAD_CONFIG_DIR | path join gamepad-global.nuon)
             let local = (menu actions | get label)
@@ -280,8 +297,9 @@ else:
 """)
         self.nu("""
             menu actions | ignore
-            menu actions --prefix 'git ' | ignore
             $env.GAMEPAD_GIT_CACHE.at = (date now) - 2sec
+            menu actions --prefix 'git ' | ignore
+            $env.GAMEPAD_GIT_CACHE.at = (date now) - 3sec
             menu actions --prefix 'go ' | ignore
             menu actions | ignore
             cd src
