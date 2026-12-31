@@ -92,7 +92,7 @@ local function choose(ctx, title, items, shortcut)
 			return
 		end
 		vim.schedule(function()
-			if not restore(ctx, not item) then
+			if not restore(ctx, not item or item.reselect) then
 				return
 			end
 			if item then
@@ -153,6 +153,11 @@ local function choose(ctx, title, items, shortcut)
 			end)
 		end,
 	})
+end
+
+-- Allow other controller surfaces to reuse the same transient menu.
+function M.choose(title, items)
+	choose(context(), title, items)
 end
 
 local function copy(text, kind, label)
@@ -354,6 +359,9 @@ function M.open()
 end
 
 function M.setup()
+	api.nvim_create_user_command("NotesKeys", function()
+		require("config.notes").toggle_keys()
+	end, { desc = "切換筆記手把與原生按鍵", force = true })
 	api.nvim_create_user_command("NotesBrowse", function()
 		require("config.notes").open()
 	end, { desc = "瀏覽本機筆記", force = true })

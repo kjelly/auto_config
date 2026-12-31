@@ -1,5 +1,4 @@
--- The picker owns matching and preview. Return selected paths to the notes
--- reader instead of executing :edit inside its disposable floating buffer.
+-- Keep the picker transient; the selected note opens in its owning split.
 local api = vim.api
 local M = {}
 
@@ -18,6 +17,47 @@ local function modified(root)
 	end, api.nvim_list_bufs())
 end
 
+local function return_to(win, buf, fn)
+	vim.schedule(function()
+		if not api.nvim_win_is_valid(win) or api.nvim_win_get_buf(win) ~= buf then
+			return
+		end
+		api.nvim_set_current_win(win)
+		local ok, err = pcall(fn)
+		if not ok then
+			vim.notify(tostring(err), vim.log.levels.WARN)
+		end
+	end)
+end
+
+-- Use numeric indices so duplicate headings and colons in paths are unambiguous.
+function M.list(title, items, select)
+	if #items == 0 then
+		return vim.notify("沒有" .. title)
+	end
+	local win, buf = api.nvim_get_current_win(), api.nvim_get_current_buf()
+	local labels = {}
+	for i, item in ipairs(items) do
+		labels[i] = i .. "  " .. item.label
+	end
+	require("fzf-lua").fzf_exec(labels, {
+		no_hide = true,
+		prompt = title .. " > ",
+		previewer = false,
+		fzf_opts = { ["--no-sort"] = true, ["--no-multi"] = true },
+		actions = {
+			enter = function(rows)
+				local item = items[tonumber((rows[1] or ""):match("^%d+"))]
+				if item then
+					return_to(win, buf, function()
+						select(item)
+					end)
+				end
+			end,
+		},
+	})
+end
+
 function M.pick(root, win, open, mode, query)
 	local ok, fzf = pcall(require, "fzf-lua")
 	if not ok or vim.fn.executable("rg") == 0 or vim.fn.executable("fzf") == 0 then
@@ -31,17 +71,9 @@ function M.pick(root, win, open, mode, query)
 	end
 	local names = { live_grep = "全文", files = "檔名", lines = "未儲存" }
 	local next_mode = ({ live_grep = "files", files = #buffers > 0 and "lines" or "live_grep", lines = "live_grep" })[mode]
+	local buf = api.nvim_win_get_buf(win)
 	local function back(fn)
-		vim.schedule(function()
-			if not api.nvim_win_is_valid(win) or vim.bo[api.nvim_win_get_buf(win)].filetype ~= "notes-browser" then
-				return
-			end
-			api.nvim_set_current_win(win)
-			local success, err = pcall(fn)
-			if not success then
-				vim.notify(tostring(err), vim.log.levels.WARN)
-			end
-		end)
+		return_to(win, buf, fn)
 	end
 	local opts = {
 		no_hide = true,
@@ -86,7 +118,7 @@ function M.pick(root, win, open, mode, query)
 		opts.no_esc = true
 		opts.rg_glob = false
 		opts.rg_opts =
-			"--column --line-number --no-heading --color=always --fixed-strings -i --no-ignore --max-filesize 4M --iglob '*.md' -e"
+			"--column --line-number --no-heading --color=always --fixed-strings -i --no-ignore --iglob '*.md' -e"
 	elseif mode == "files" then
 		opts.query = query
 		opts.cmd = "rg --files --no-ignore --iglob '*.md'"

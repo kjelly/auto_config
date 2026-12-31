@@ -1,6 +1,6 @@
 local api, fn, uv = vim.api, vim.fn, vim.uv
-local store = require("config.notes_store")
-local edit = require("config.notes_edit")
+local search = require("config.notes_search")
+local controller = require("config.notes_controller")
 local M = {}
 local sessions = {}
 local function statefile(root)
@@ -75,505 +75,475 @@ local function outline(lines)
 	end
 	return rows
 end
-local function geometry()
-	local w = math.max(1, math.min(94, vim.o.columns - 4))
-	return {
-		relative = "editor",
-		row = 1,
-		col = math.max(0, math.floor((vim.o.columns - w - 2) / 2)),
-		width = w,
-		height = math.max(1, vim.o.lines - 6),
-	}
+
+local windows = {}
+local function native(keys)
+	api.nvim_feedkeys(vim.keycode(keys), "in", false)
+end
+local function menu(title, items)
+	require("config.gamepad").choose(title, items)
+end
+
+function M.toggle_keys()
+	local current = windows[api.nvim_get_current_win()]
+	if current then
+		current.toggle()
+	end
 end
 
 function M.open()
+	local win = api.nvim_get_current_win()
+	if api.nvim_win_get_config(win).relative ~= "" then
+		return vim.notify("請在一般視窗開啟筆記")
+	end
+	if vim.bo.modified and vim.bo.bufhidden ~= "" and vim.bo.bufhidden ~= "hide" then
+		return vim.notify("請先儲存目前的暫存內容")
+	end
+	if windows[win] then
+		return windows[win].home()
+	end
 	local root = uv.fs_realpath(vim.fs.normalize(vim.g.notes_root or "~/notes"))
 	if not root or fn.isdirectory(root) ~= 1 then
 		return vim.notify("請建立 ~/notes 或設定 g:notes_root", vim.log.levels.WARN)
 	end
 	local s = state(root)
 	local function valid(path)
-		return type(path) == "string" and path:sub(1, #root + 1) == root .. "/" and uv.fs_realpath(path) == path
+		return type(path) == "string"
+			and vim.fs.relpath(root, path)
+			and path:lower():match("%.md$")
+			and uv.fs_realpath(path) == path
+			and fn.filereadable(path) == 1
 	end
 	s.recent = vim.tbl_filter(valid, s.recent)
 	s.pins = vim.tbl_filter(valid, s.pins)
-	local buf = api.nvim_create_buf(false, true)
-	vim.bo[buf].bufhidden = "wipe"
-	vim.bo[buf].modeline = false
-	vim.bo[buf].undolevels = -1
-	vim.bo[buf].filetype = "notes-browser"
-	local win = api.nvim_open_win(
-		buf,
-		true,
-		vim.tbl_extend("force", geometry(), { style = "minimal", border = "single", title = " 筆記 " })
-	)
-	local opt = vim.wo[win]
-	opt.spell = false
-	opt.cursorlineopt = "line"
-	opt.linebreak = true
-	opt.breakindent = true
-	opt.smoothscroll = true
-	opt.scrolloff = 0
-	local ui, stack = {}, {}
-	local home, open, listing, search, actions
-	local function top()
-		return stack[#stack]
+	local home = api.nvim_create_buf(false, true)
+	local session = {}
+	windows[win] = session
+	local group = api.nvim_create_augroup("NotesWindow" .. win, { clear = true })
+	local notes, enabled = {}, true
+	local detach, dispatch, show_home, open, capture
+	local function switch(b)
+		vim.cmd.buffer({ args = { tostring(b) }, mods = { hide = true, keepalt = true } })
 	end
-	local function rel(path)
-		return path:sub(#root + 2)
-	end
-	local function display(path)
-		local label = rel(path)
-		local stat = label:match("^inbox/") and uv.fs_lstat(path)
-		if stat and stat.type == "file" and stat.size <= 4194304 and uv.fs_realpath(path) == path then
-			local ok, lines = pcall(fn.readfile, path, "", 1)
-			if ok and lines[1] and lines[1] ~= "" then
-				label = fn.strcharpart(lines[1], 0, 32) .. " · " .. label
-			end
-		end
-		return label
-	end
+	vim.bo[home].buftype = "nofile"
+	vim.bo[home].bufhidden = "hide"
+	vim.bo[home].buflisted = false
+	vim.bo[home].swapfile = false
+	vim.bo[home].filetype = "notes-home"
+	vim.bo[home].modifiable = false
 	local function remember()
-		local p = top()
-		if not p then
-			return
-		end
-		p.view = fn.winsaveview()
-		if p.doc then
-			s.views[p.doc.path] = p.view
-		end
-	end
-	function ui.caption(p)
-		local title = p.title
-		if p.doc then
-			title = (vim.list_contains(s.pins, p.doc.path) and "★ " or "")
-				.. fn.fnamemodify(p.doc.path, ":t")
-				.. "  "
-				.. math.floor(100 * fn.line(".") / fn.line("$"))
-				.. "%"
-		end
-		local hint = p.hint or "↑↓ 選擇  Enter 開啟  BS 返回  Esc 首頁"
-		if api.nvim_win_get_width(win) < 42 then
-			hint = hint:gsub("  ", " "):gsub("方向鍵移動 ", "")
-		end
-		api.nvim_win_set_config(win, { title = " " .. title .. " ", footer = " " .. hint .. " " })
-	end
-	function ui.render()
-		local p = top()
-		local lines = p.lines
-		if p.home then
-			p.rows[3].label = "繼續閱讀" .. (s.recent[1] and " · " .. display(s.recent[1]) or "")
-		end
-		if p.rows then
-			lines = {}
-			for i, item in ipairs(p.rows) do
-				local prefix = item.folder and "▸ "
-					or (item.path and vim.list_contains(s.pins, item.path) and "★ " or "  ")
-				lines[i] = prefix .. item.label
-			end
-			if #lines == 0 then
-				lines[1] = p.empty or "沒有項目 · BS 返回"
-			end
-		end
-		api.nvim_buf_clear_namespace(buf, -1, 0, -1)
-		vim.bo[buf].modifiable = true
-		api.nvim_buf_set_lines(buf, 0, -1, false, lines)
-		vim.bo[buf].modifiable = false
-		opt.wrap = not p.rows
-		opt.cursorline = p.rows ~= nil
-		fn.winrestview(p.view or { lnum = p.row or 1, col = 0, topline = p.row or 1, leftcol = 0, skipcol = 0 })
-		if p.paint then
-			p.paint()
-		else
-			ui.caption(p)
-		end
-	end
-	function ui.push(p)
-		remember()
-		table.insert(stack, p)
-		ui.render()
-	end
-	local function close()
-		remember()
-		persist(root, s)
-		api.nvim_win_close(win, true)
-	end
-	function ui.pop()
-		if #stack == 1 then
-			return close()
-		end
-		remember()
-		table.remove(stack)
-		local p = top()
-		if p.refresh then
-			local old = p.rows[p.view.lnum]
-			p.refresh()
-			if old then
-				for i, item in ipairs(p.rows) do
-					if old.path == item.path then
-						p.view.lnum = i
-						break
-					end
+		local b = api.nvim_get_current_buf()
+		if notes[b] then
+			local path = api.nvim_buf_get_name(b)
+			s.views[path] = fn.winsaveview()
+			if valid(path) then
+				remove(s.recent, path)
+				table.insert(s.recent, 1, path)
+				if #s.recent > 20 then
+					table.remove(s.recent)
 				end
 			end
 		end
-		ui.render()
 	end
-	function ui.menu(title, labels, action)
-		local rows = {}
-		for _, v in ipairs(labels) do
-			table.insert(rows, { label = v })
+	local function leave()
+		if api.nvim_get_current_win() ~= win then
+			return
 		end
-		ui.push({
-			title = title,
-			rows = rows,
-			menu = true,
-			select = function(_, i)
-				ui.pop()
-				action(i)
-			end,
+		remember()
+		if detach then
+			local restore = detach
+			detach = nil
+			restore()
+		end
+	end
+	local function enter()
+		if api.nvim_get_current_win() ~= win or detach or not enabled then
+			return
+		end
+		local b = api.nvim_get_current_buf()
+		if notes[b] then
+			detach = controller.attach(b, dispatch)
+		end
+	end
+	local function cleanup()
+		if windows[win] ~= session then
+			return
+		end
+		windows[win] = nil
+		api.nvim_del_augroup_by_id(group)
+		persist(root, s)
+		if api.nvim_buf_is_valid(home) and #fn.win_findbuf(home) == 0 then
+			api.nvim_buf_delete(home, { force = false })
+		end
+	end
+	local function exit()
+		-- Keep the current Markdown buffer in place. No window or tab history.
+		leave()
+		if api.nvim_get_current_buf() == home then
+			vim.cmd.enew({ mods = { keepalt = true, hide = true } })
+		end
+		cleanup()
+	end
+	function session.toggle()
+		if not notes[api.nvim_get_current_buf()] then
+			return
+		end
+		leave()
+		enabled = not enabled
+		enter()
+		vim.notify(enabled and "筆記手把按鍵" or "原生按鍵 · :NotesKeys 恢復")
+	end
+	api.nvim_create_autocmd({ "WinLeave", "BufLeave" }, { group = group, callback = leave })
+	api.nvim_create_autocmd({ "WinEnter", "BufEnter" }, { group = group, callback = enter })
+	api.nvim_create_autocmd("WinClosed", {
+		group = group,
+		pattern = tostring(win),
+		once = true,
+		callback = function()
+			vim.schedule(cleanup)
+		end,
+	})
+	local function track(b, info)
+		notes[b] = info
+		enter()
+	end
+	open = function(item)
+		assert(valid(item.path), "檔案已搬移或不在筆記目錄")
+		local b = fn.bufadd(item.path)
+		-- :buffer reuses modified text, native undo, filetype plugins and LSP.
+		switch(b)
+		vim.bo[b].buflisted = true
+		track(b, { resume = item.resume })
+		if item.line then
+			api.nvim_win_set_cursor(win, { math.min(item.line, api.nvim_buf_line_count(b)), 0 })
+			vim.cmd("normal! zvzz")
+		elseif s.views[item.path] then
+			fn.winrestview(s.views[item.path])
+		end
+		remember()
+	end
+	local function pick(mode)
+		search.pick(root, win, open, mode)
+	end
+	local function list(title, paths)
+		local items = {}
+		for _, path in ipairs(paths) do
+			if valid(path) then
+				table.insert(items, { path = path, label = vim.fs.relpath(root, path) })
+			end
+		end
+		local function resume()
+			list(title, paths)
+		end
+		search.list(title, items, function(item)
+			item.resume = resume
+			open(item)
+		end)
+	end
+	local function inbox()
+		local dir = vim.fs.joinpath(root, "inbox")
+		if uv.fs_realpath(dir) ~= dir then
+			return vim.notify("收件匣是空的")
+		end
+		local paths = {}
+		for name, kind in vim.fs.dir(dir) do
+			if kind == "file" and name:lower():match("%.md$") and not name:match("^%.") then
+				table.insert(paths, vim.fs.joinpath(dir, name))
+			end
+		end
+		table.sort(paths, function(a, b)
+			return a > b
+		end)
+		list("收件匣", paths)
+	end
+	local function back()
+		local info = notes[api.nvim_get_current_buf()]
+		if info.parent and api.nvim_buf_is_valid(info.parent) then
+			switch(info.parent)
+			fn.winrestview(info.view)
+		else
+			show_home()
+			if info.resume then
+				info.resume()
+			end
+		end
+	end
+	local function navigate(action)
+		if not vim.bo.modified then
+			return action()
+		end
+		menu("尚未儲存", {
+			{ label = "繼續編輯", action = function() end },
+			{
+				label = "儲存後返回",
+				action = function()
+					vim.cmd.write()
+					action()
+				end,
+			},
+			{ label = "保留在 Buffer 並返回", action = action },
 		})
 	end
-	function ui.motion(k, fix)
-		local moves = fix and { Left = "h", Right = "l", Up = "k", Down = "j" }
-			or { Left = "<C-u>", Right = "<C-d>", Up = "gk", Down = "gj" }
-		vim.cmd.normal({ args = { vim.keycode(moves[k]) }, bang = true })
+	capture = function(dir, lines)
+		dir = dir or vim.fs.joinpath(root, "inbox")
+		fn.mkdir(dir, "p", 448)
+		assert(uv.fs_realpath(dir) == dir and (dir == root or vim.fs.relpath(root, dir)), "無效的筆記目錄")
+		local parent = api.nvim_get_current_buf()
+		local view = fn.winsaveview()
+		local path
+		local stamp = os.date("%Y%m%d-%H%M%S")
+		for i = 0, 999 do
+			local name = vim.fs.joinpath(dir, stamp .. (i == 0 and "" or "-" .. i) .. ".md")
+			if not uv.fs_lstat(name) and fn.bufnr(name) == -1 then
+				path = name
+				break
+			end
+		end
+		assert(path, "無可用檔名")
+		vim.cmd.edit({ args = { path }, magic = { file = false }, mods = { hide = true, keepalt = true } })
+		local b = api.nvim_get_current_buf()
+		track(b, { new = true, parent = parent ~= home and parent or nil, view = view })
+		if lines then
+			api.nvim_buf_set_lines(b, 0, -1, false, lines)
+		else
+			native("i")
+		end
 	end
-	local function pin(path)
-		if not remove(s.pins, path) then
+	local function pin()
+		local path = api.nvim_buf_get_name(0)
+		if not valid(path) then
+			return vim.notify("請先儲存筆記")
+		end
+		local removed = remove(s.pins, path)
+		if not removed then
 			table.insert(s.pins, 1, path)
 		end
 		persist(root, s)
-		remember()
-		ui.render()
+		vim.notify(removed and "已取消釘選" or "已釘選")
 	end
-	local function track(path)
-		remove(s.recent, path)
-		table.insert(s.recent, 1, path)
-		if #s.recent > 20 then
-			table.remove(s.recent)
+	local function save()
+		local info = notes[api.nvim_get_current_buf()]
+		if info.new and not vim.bo.modified and fn.getline(1) == "" and fn.line("$") == 1 then
+			return vim.notify("請先輸入內容")
+		end
+		vim.cmd.write()
+		if info.new then
+			info.new = false
+			back()
 		end
 	end
-	function ui.capture(initial, dir)
-		edit.start(ui, {
-			title = dir and "新增筆記 · " .. rel(dir) or "快速記錄 · 收件匣",
-			lines = initial,
-			auto = not initial,
-			accept = function(lines)
-				local path = store.create(root, lines, dir)
-				track(path)
-				ui.pop()
-				persist(root, s)
-				vim.notify("已儲存 " .. rel(path))
-			end,
+	local function selection()
+		local lines = fn.getregion(fn.getpos("v"), fn.getpos("."), { type = fn.mode() })
+		menu("選取文字", {
+			{
+				label = "取代 (c)",
+				reselect = true,
+				action = function()
+					native("c")
+				end,
+			},
+			{
+				label = "複製 (y)",
+				reselect = true,
+				action = function()
+					native("y")
+				end,
+			},
+			{
+				label = "另存為新筆記",
+				action = function()
+					capture(nil, lines)
+				end,
+			},
+			{
+				label = "刪除 (d)",
+				reselect = true,
+				action = function()
+					native("d")
+				end,
+			},
 		})
 	end
-	local function paragraph(p, append, selecting)
-		local lines = p.lines
-		local first, last = fn.line("."), fn.line(".")
-		if not lines[first]:match("^%s*$") then
-			while first > 1 and not lines[first - 1]:match("^%s*$") do
-				first = first - 1
-			end
-			while last < #lines and not lines[last + 1]:match("^%s*$") do
-				last = last + 1
-			end
-		end
-		if selecting then
-			first, last = 1, #lines
-		end
-		local row = fn.line(".") - first + 1
-		if append then
-			first = last + 1
-			row = 1
-		end
-		local draft = append and { "" } or vim.list_slice(lines, first, last)
-		edit.start(ui, {
-			title = selecting and "跨段選取" or append and "下方新增段落" or "編輯段落",
-			lines = draft,
-			row = row,
-			auto = append,
-			selecting = selecting,
-			copy = function(text)
-				local path = store.create(root, text)
-				track(path)
-				ui.pop()
-				vim.notify("已另存 " .. rel(path))
-			end,
-			accept = function(text)
-				if not append and vim.deep_equal(text, draft) then
-					ui.pop()
-					return
-				end
-				local out = {}
-				for i = 1, first - 1 do
-					table.insert(out, lines[i])
-				end
-				if append and lines[last] ~= "" then
-					table.insert(out, "")
-				end
-				local pos = #out + math.min(row, #text)
-				vim.list_extend(out, text)
-				for i = last + 1, #lines do
-					table.insert(out, lines[i])
-				end
-				store.save(p.doc, out)
-				p.doc = store.read(p.doc.path)
-				p.lines = p.doc.lines
-				p.view = { lnum = pos, col = 0 }
-				ui.pop()
-				vim.notify("已儲存段落")
-			end,
+	local function actions()
+		menu("筆記操作", {
+			{ label = "儲存", action = save },
+			{
+				label = "在下方新增段落",
+				action = function()
+					local row = fn.line(".")
+					while row < fn.line("$") and not fn.getline(row + 1):match("^%s*$") do
+						row = row + 1
+					end
+					api.nvim_win_set_cursor(0, { row, 0 })
+					native("o<CR>")
+				end,
+			},
+			{
+				label = "行尾輸入 (A)",
+				action = function()
+					native("A")
+				end,
+			},
+			{
+				label = "選取文字 (v)",
+				action = function()
+					native("v")
+				end,
+			},
+			{ label = "復原 (u)", action = vim.cmd.undo },
+			{ label = "重做", action = vim.cmd.redo },
+			{ label = "釘選／取消釘選", action = pin },
+			{
+				label = "快速記錄",
+				action = function()
+					capture()
+				end,
+			},
+			{
+				label = "在同一目錄新增",
+				action = function()
+					capture(vim.fs.dirname(api.nvim_buf_get_name(0)))
+				end,
+			},
+			{ label = "原生按鍵 (:NotesKeys)", action = session.toggle },
 		})
 	end
-	local function headings(p)
-		local rows = outline(p.lines)
-		local row = 1
-		for i, h in ipairs(rows) do
-			if h.line <= fn.line(".") then
-				row = i
+	local motion = { up = "gk", down = "gj", previous = "<C-u>", next = "<C-d>" }
+	dispatch = function(action)
+		if motion[action] then
+			vim.cmd.normal({ args = { vim.keycode(motion[action]) }, bang = true })
+		elseif action == "exit" then
+			exit()
+		elseif action == "back" then
+			navigate(back)
+		elseif action == "actions" then
+			actions()
+		elseif action == "selection" then
+			selection()
+		elseif action == "insert" then
+			if notes[api.nvim_get_current_buf()].new then
+				save()
+			else
+				native("i")
 			end
+		elseif action == "outline" then
+			search.list("章節大綱", outline(api.nvim_buf_get_lines(0, 0, -1, false)), function(h)
+				api.nvim_win_set_cursor(win, { h.line, 0 })
+				vim.cmd("normal! zvzz")
+			end)
 		end
-		ui.push({
-			title = "章節大綱",
-			rows = rows,
-			row = row,
-			outline = true,
-			empty = "沒有標題 · BS 返回",
-			select = function(h)
-				p.view = { lnum = h.line, col = 0, topline = h.line }
-				ui.pop()
-			end,
-		})
 	end
-	actions = function(p)
-		ui.menu("段落操作", {
-			"下方新增段落",
-			"編輯目前段落",
-			"選取文字",
+	local choices = {
+		{
 			"快速記錄",
-			"釘選／取消釘選",
-			"原生 Neovim 開檔",
-		}, function(i)
-			if i == 1 then
-				paragraph(p, true)
-			elseif i == 2 or i == 3 then
-				paragraph(p, false, i == 3)
-			elseif i == 4 then
-				ui.capture()
-			elseif i == 5 then
-				pin(p.doc.path)
-			else
-				local view = fn.winsaveview()
-				close()
-				vim.cmd.edit({ args = { p.doc.path }, magic = { file = false } })
-				fn.winrestview(view)
-			end
-		end)
-	end
-	open = function(item)
-		local path = item.path
-		assert(valid(path), "檔案已搬移或不在筆記目錄")
-		local doc = store.read(path)
-		track(path)
-		local p = {
-			doc = doc,
-			lines = doc.lines,
-			view = not item.line and s.views[path] or nil,
-			row = item.line,
-			hint = "Tab 大綱  Space 操作  Enter 編輯  BS 返回",
-		}
-		p.key = function(k)
-			if k == "Tab" then
-				headings(p)
-			elseif k == "Space" then
-				actions(p)
-			elseif k == "CR" then
-				paragraph(p, false)
-			elseif k == "BS" then
-				ui.pop()
-				if item.resume then
-					item.resume()
-				end
-			elseif k == "Esc" then
-				home()
-			else
-				ui.motion(k)
-				ui.caption(p)
-			end
-		end
-		ui.push(p)
-	end
-	listing = function(dir, title, paths)
-		local p = { title = title, dir = dir, hint = "Enter 開啟  Space 操作  Tab 搜尋  BS 返回" }
-		local function refresh()
-			p.rows = {}
-			if paths then
-				for _, path in ipairs(paths) do
-					table.insert(p.rows, { path = path, label = display(path) })
-				end
-			else
-				if uv.fs_realpath(dir) == dir then
-					p.rows = store.scan(dir)
-				end
-				if dir == vim.fs.joinpath(root, "inbox") then
-					for _, item in ipairs(p.rows) do
-						if not item.folder then
-							item.label = display(item.path)
-						end
-					end
-				end
-			end
-		end
-		refresh()
-		p.refresh = refresh
-		p.select = function(item)
-			if item.folder then
-				listing(item.path, rel(item.path))
-			else
-				open(item)
-			end
-		end
-		ui.push(p)
-	end
-	search = function()
-		require("config.notes_search").pick(root, win, open)
-	end
-	home = function()
-		remember()
-		persist(root, s)
-		stack = {}
-		local rows = {}
-		local function add(label, action)
-			table.insert(rows, { label = label, action = action })
-		end
-		add("快速記錄", function()
-			ui.capture()
-		end)
-		add("搜尋筆記", search)
-		add("繼續閱讀", function()
-			if s.recent[1] then
-				open({ path = s.recent[1] })
-			else
-				listing(root, "筆記目錄")
-			end
-		end)
-		add("最近閱讀", function()
-			listing(nil, "最近閱讀", s.recent)
-		end)
-		add("釘選筆記", function()
-			listing(nil, "釘選筆記", s.pins)
-		end)
-		add("收件匣", function()
-			listing(vim.fs.joinpath(root, "inbox"), "收件匣")
-		end)
-		add("瀏覽資料夾", function()
-			listing(root, "筆記目錄")
-		end)
-		ui.push({
-			title = "筆記首頁",
-			home = true,
-			rows = rows,
-			hint = "Enter 開啟  Tab 搜尋  →/l 目錄  Esc 離開",
-			select = function(item)
-				item.action()
+			function()
+				capture()
 			end,
-		})
-	end
-	local function dispatch(k)
-		local p = top()
-		if p.key then
-			return p.key(k)
-		end
-		local i = fn.line(".")
-		local item = p.rows[i]
-		if p.outline and k == "Tab" then
-			return ui.pop()
-		end
-		if k == "BS" or (p.menu and k == "Esc") then
-			ui.pop()
-		elseif k == "Esc" then
-			if #stack == 1 then
-				close()
-			else
-				home()
-			end
-		elseif k == "CR" and item then
-			p.select(item, i)
-		elseif k == "Space" and not p.menu then
-			if p.dir and not (item and not item.folder) then
-				ui.menu("新增", { "在這裡新增筆記", "快速記錄到收件匣" }, function(n)
-					if n == 1 then
-						ui.capture(nil, p.dir)
-					else
-						ui.capture()
-					end
-				end)
-			elseif item and item.path and not item.folder then
-				local labels = { "釘選／取消釘選", "快速記錄" }
-				if p.dir then
-					table.insert(labels, "在這裡新增筆記")
+		},
+		{
+			"搜尋筆記",
+			function()
+				pick()
+			end,
+		},
+		{
+			"繼續閱讀",
+			function()
+				if s.recent[1] then
+					open({ path = s.recent[1] })
+				else
+					pick("files")
 				end
-				ui.menu("筆記操作", labels, function(n)
-					if n == 1 then
-						pin(item.path)
-						if p.refresh then
-							p.refresh()
-							ui.render()
-						end
-					else
-						ui.capture(nil, n == 3 and p.dir or nil)
+			end,
+		},
+		{
+			"最近閱讀",
+			function()
+				list("最近閱讀", s.recent)
+			end,
+		},
+		{
+			"釘選筆記",
+			function()
+				list("釘選筆記", s.pins)
+			end,
+		},
+		{ "收件匣", inbox },
+		{
+			"全部筆記",
+			function()
+				pick("files")
+			end,
+		},
+		{
+			"未儲存筆記",
+			function()
+				local items = {}
+				for _, b in ipairs(api.nvim_list_bufs()) do
+					local path = api.nvim_buf_get_name(b)
+					local rel = vim.fs.relpath(root, path)
+					if
+						rel
+						and rel:lower():match("%.md$")
+						and api.nvim_buf_is_loaded(b)
+						and vim.bo[b].buftype == ""
+						and vim.bo[b].modified
+					then
+						table.insert(items, { label = rel, buf = b })
 					end
+				end
+				search.list("未儲存筆記", items, function(item)
+					if not api.nvim_buf_is_loaded(item.buf) then
+						return
+					end
+					switch(item.buf)
+					track(item.buf, notes[item.buf] or {})
 				end)
-			else
-				ui.capture()
-			end
-		elseif k == "Tab" and not p.menu then
-			search()
-		elseif k == "Right" and #stack == 1 then
-			listing(root, "筆記目錄")
-		elseif k == "Tab" then
-			ui.motion("Down")
-		elseif k ~= "Space" and k ~= "CR" then
-			ui.motion(k)
+			end,
+		},
+	}
+	show_home = function()
+		if api.nvim_get_current_buf() ~= home then
+			switch(home)
+		end
+		persist(root, s)
+		local labels = {}
+		for i, c in ipairs(choices) do
+			labels[i] = "  " .. c[1]
+		end
+		if s.recent[1] then
+			labels[3] = labels[3] .. " · " .. vim.fs.relpath(root, s.recent[1])
+		end
+		vim.bo[home].modifiable = true
+		api.nvim_buf_set_lines(home, 0, -1, false, labels)
+		vim.bo[home].modifiable = false
+		vim.wo.cursorline = true
+		vim.wo.wrap = false
+		api.nvim_win_set_cursor(win, { 1, 0 })
+	end
+	local function bind(keys, callback)
+		for _, key in ipairs(keys) do
+			vim.keymap.set("n", key, callback, { buffer = home, nowait = true, silent = true })
 		end
 	end
-	local aliases = { Left = "h", Down = "j", Up = "k", Right = "l" }
-	local map_opts = { buffer = buf, nowait = true, silent = true }
-	for _, k in ipairs({ "Up", "Down", "Left", "Right", "Tab", "Space", "BS", "Esc", "CR" }) do
-		local function handle()
-			local ok, err = pcall(dispatch, k)
-			if not ok then
-				vim.notify(tostring(err), vim.log.levels.WARN)
-			end
-		end
-		vim.keymap.set("n", "<" .. k .. ">", handle, map_opts)
-		if aliases[k] then
-			vim.keymap.set("n", aliases[k], handle, map_opts)
-		end
+	bind({ "<CR>" }, function()
+		choices[fn.line(".")][2]()
+	end)
+	bind({ "<Right>", "l" }, function()
+		pick("files")
+	end)
+	bind({ "<Tab>" }, function()
+		pick()
+	end)
+	bind({ "<Space>" }, function()
+		capture()
+	end)
+	session.home = function()
+		enabled = true
+		navigate(show_home)
 	end
-	-- Some terminals encode Backspace as Ctrl-H, globally mapped to Left.
-	vim.keymap.set("i", "<C-h>", "<BS>", { buffer = buf, nowait = true })
-	vim.keymap.set("n", "<C-h>", function()
-		dispatch("BS")
-	end, { buffer = buf, nowait = true })
-	vim.keymap.set("i", "<Esc>", "<Esc>", { buffer = buf, nowait = true })
-	api.nvim_create_autocmd("InsertLeave", {
-		buffer = buf,
-		callback = function()
-			if top().typing then
-				top().leave()
-			end
-		end,
-	})
-	api.nvim_create_autocmd("VimResized", {
-		buffer = buf,
-		callback = function()
-			if api.nvim_win_is_valid(win) then
-				api.nvim_win_set_config(win, geometry())
-			end
-		end,
-	})
-	home()
+	bind({ "<Esc>", "<BS>", "<Left>", "h" }, exit)
+	show_home()
 end
+
 return M
