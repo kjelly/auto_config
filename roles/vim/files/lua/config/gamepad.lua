@@ -47,7 +47,7 @@ local function restore(ctx, selection)
 end
 
 -- A normal-mode float keeps the menu usable with a gamepad without a search prompt.
-local function choose(ctx, title, items)
+local function choose(ctx, title, items, shortcut)
 	local buf = api.nvim_create_buf(false, true)
 	local labels, width = {}, 44
 	for i, item in ipairs(items) do
@@ -70,7 +70,7 @@ local function choose(ctx, title, items)
 		col = math.max(0, math.floor((vim.o.columns - width - 2) / 2)),
 		title = " " .. title .. " ",
 		title_pos = "center",
-		footer = " ↑↓ / Tab 選擇 · Enter 執行 · Esc 返回 ",
+		footer = shortcut and " ↑↓ 選擇 · → 筆記 · Enter 執行 · Esc 返回 " or " ↑↓ / Tab 選擇 · Enter 執行 · Esc 返回 ",
 		footer_pos = "center",
 	})
 	active_menu = win
@@ -118,6 +118,11 @@ local function choose(ctx, title, items)
 	for _, key in ipairs({ "<Up>", "<S-Tab>", "k" }) do
 		map(key, function()
 			move(-1)
+		end)
+	end
+	if shortcut then
+		map("<Right>", function()
+			finish(shortcut)
 		end)
 	end
 	map("<CR>", function()
@@ -334,10 +339,20 @@ function M.open()
 			vim.cmd.update()
 		end)
 	end
-	choose(ctx, "手把選單", items)
+	local notes
+	if not ctx.mode then
+		notes = { label = "瀏覽筆記 →", action = function()
+			require("config.notes").open()
+		end }
+		table.insert(items, notes)
+	end
+	choose(ctx, "手把選單", items, notes)
 end
 
 function M.setup()
+	api.nvim_create_user_command("NotesBrowse", function()
+		require("config.notes").open()
+	end, { desc = "瀏覽本機筆記", force = true })
 	vim.keymap.set({ "n", "x" }, "<Space><Space>", M.open, { silent = true, desc = "手把選單" })
 	api.nvim_create_user_command("GamepadMenu", M.open, { desc = "開啟手把選單", force = true })
 end
