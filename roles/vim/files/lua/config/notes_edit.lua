@@ -21,8 +21,7 @@ function M.start(ui, opts)
 	end
 	local function paint()
 		api.nvim_buf_clear_namespace(0, ns, 0, -1)
-		p.hint = opts.search and "Enter 搜尋  Tab 修正  Space 操作  BS 返回"
-			or "Enter 儲存  Tab 修正  Space 操作  BS 返回"
+		p.hint = "Enter 儲存  Tab 修正  Space 操作  BS 返回"
 		if p.fix then
 			p.hint = "方向鍵移動  Space 選取  Enter 插入  BS 返回"
 			if p.anchor then
@@ -42,7 +41,7 @@ function M.start(ui, opts)
 	local function input(append)
 		p.previous = { lines = read(), pos = cursor() }
 		p.typing = true
-		p.hint = opts.search and "輸入關鍵字  Enter 搜尋  Esc 檢查" or "語音或鍵盤輸入  Esc 檢查"
+		p.hint = "語音或鍵盤輸入  Esc 檢查"
 		ui.caption(p)
 		vim.bo.modifiable = true
 		if p.anchor then
@@ -94,17 +93,6 @@ function M.start(ui, opts)
 		end
 		p.replace = nil
 		paint()
-		if p.submit then
-			p.submit = nil
-			commit()
-		end
-	end
-	p.enterInput = function()
-		if opts.search then
-			p.submit = true
-			return "<Esc>"
-		end
-		return "<CR>"
 	end
 	p.paint = paint
 	p.key = function(k)
@@ -115,7 +103,7 @@ function M.start(ui, opts)
 			elseif p.fix then
 				p.fix = false
 				paint()
-			elseif opts.search or vim.deep_equal(read(), opts.lines or { "" }) then
+			elseif vim.deep_equal(read(), opts.lines or { "" }) then
 				ui.pop()
 			else
 				ui.menu("未儲存的草稿", { "繼續編輯", "儲存", "放棄變更" }, function(i)

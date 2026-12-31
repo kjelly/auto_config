@@ -392,6 +392,9 @@ function M.open()
 				paragraph(p, false)
 			elseif k == "BS" then
 				ui.pop()
+				if item.resume then
+					item.resume()
+				end
 			elseif k == "Esc" then
 				home()
 			else
@@ -434,36 +437,7 @@ function M.open()
 		ui.push(p)
 	end
 	search = function()
-		edit.start(ui, {
-			title = "搜尋 · 檔名與全文",
-			auto = true,
-			search = true,
-			accept = function(lines)
-				local query = vim.trim(table.concat(lines, " "))
-				assert(query ~= "", "請輸入關鍵字")
-				local p =
-					{ title = "搜尋中", rows = {}, empty = "搜尋中 · BS 取消", pending = true, select = open }
-				ui.push(p)
-				local function active()
-					return api.nvim_win_is_valid(win) and top() == p
-				end
-				store.search(root, query, active, function(rows, skipped)
-					if not active() then
-						return
-					end
-					p.rows = rows
-					p.pending = nil
-					p.title = query
-						.. " · "
-						.. #rows
-						.. (#rows >= 300 and "+" or "")
-						.. " 筆"
-						.. (skipped > 0 and " · 略過 " .. skipped or "")
-					p.empty = "查無結果 · BS 修改關鍵字"
-					api.nvim_win_call(win, ui.render)
-				end)
-			end,
-		})
+		require("config.notes_search").pick(root, win, open)
 	end
 	home = function()
 		remember()
@@ -515,9 +489,6 @@ function M.open()
 		local item = p.rows[i]
 		if p.outline and k == "Tab" then
 			return ui.pop()
-		end
-		if p.pending and (k == "Space" or k == "Tab") then
-			return
 		end
 		if k == "BS" or (p.menu and k == "Esc") then
 			ui.pop()
@@ -581,9 +552,6 @@ function M.open()
 		dispatch("BS")
 	end, { buffer = buf, nowait = true })
 	vim.keymap.set("i", "<Esc>", "<Esc>", { buffer = buf, nowait = true })
-	vim.keymap.set("i", "<CR>", function()
-		return top().enterInput()
-	end, { expr = true, buffer = buf })
 	api.nvim_create_autocmd("InsertLeave", {
 		buffer = buf,
 		callback = function()

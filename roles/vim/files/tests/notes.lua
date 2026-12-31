@@ -29,6 +29,33 @@ local function at(text)
 		text .. " missing: " .. vim.inspect(api.nvim_buf_get_lines(0, 0, -1, false)) .. " " .. vim.inspect(warnings)
 	)
 end
+-- Isolate the controller contract from the external picker and its terminal.
+local picker
+local function stub(mode)
+	return function(opts)
+		picker = { mode = mode, opts = opts }
+	end
+end
+package.loaded["fzf-lua"] = { live_grep = stub("live_grep"), files = stub("files"), lines = stub("lines") }
+package.loaded["fzf-lua.path"] = {
+	entry_to_file = function(entry)
+		return entry
+	end,
+}
+local executable = fn.executable
+fn.executable = function(cmd)
+	if cmd == "rg" or cmd == "fzf" then
+		return 1
+	end
+	return executable(cmd)
+end
+local function choose(key, query, entry)
+	picker.opts.last_query = query
+	picker.opts.actions[key]({ entry }, picker.opts)
+	vim.wait(30, function()
+		return false
+	end, 1)
+end
 local function test()
 	fn.mkdir(root, "p", 448)
 	fn.writefile({ "# 標題", "", "網路風暴處理", "", "```", "# 假標題", "```", "## 結論", "結尾" }, path)
@@ -55,9 +82,9 @@ local function test()
 	press("<Esc>")
 	at("快速記錄")
 	print("PASS home, folder, fenced outline and resume")
-	press("<Tab>網路<CR>")
-	at("網路風暴")
-	press("<CR>")
+	press("<Tab>")
+	assert(picker.mode == "live_grep" and picker.opts.cwd == root)
+	choose("enter", "網路", { path = path, line = 3 })
 	at("網路風暴處理")
 	press("<CR><Tab><Right><Right><Space><Right><CR>封包<Esc>")
 	at("網路封包處理")
@@ -66,10 +93,11 @@ local function test()
 	at("網路封包處理")
 	assert(fn.readfile(path)[3] == "網路封包處理", vim.inspect(warnings))
 	press("<BS>")
-	at("主 題.md:3")
-	press("<BS>")
-	at("網路")
-	press("<BS>")
+	assert(picker.mode == "live_grep" and picker.opts.search == "網路")
+	choose("tab", "網路")
+	assert(picker.mode == "files" and picker.opts.query == "網路")
+	choose("tab", "")
+	assert(picker.mode == "live_grep")
 	at("快速記錄")
 	print("PASS search, jump, Chinese replacement, explicit save and back")
 	press("<CR>語音草稿<CR>第二行<Esc>")
@@ -143,13 +171,16 @@ local function test()
 	assert(#created == 2, vim.inspect(created))
 	local new = created[1] == path and created[2] or created[1]
 	assert(fn.readfile(new)[1] == "同層新增")
-	press("<Esc><Tab>missing<CR>")
-	at("查無結果")
-	press("<BS><Space><Down><Down><CR>尚未儲存<CR>")
+	press("<Esc><Tab>")
+	choose("tab", "尚未")
+	choose("tab", "尚未")
+	assert(picker.mode == "lines" and picker.opts.query == "尚未")
+	assert(vim.deep_equal(picker.opts.buffers, { fn.bufnr(path) }))
+	choose("enter", "尚未", { bufname = path, line = 1 })
 	at("尚未儲存")
 	press("<Esc><Esc>")
 	assert(#warnings == 1, vim.inspect(warnings))
-	print("PASS folder capture, Ctrl-H, empty results and revised search with unsaved content")
+	print("PASS folder capture, Ctrl-H, fzf handoff for unsaved content")
 end
 local ok, err = xpcall(test, debug.traceback)
 fn.delete(root, "rf")
