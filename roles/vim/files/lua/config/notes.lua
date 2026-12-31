@@ -1,5 +1,7 @@
 local api, fn, uv = vim.api, vim.fn, vim.uv
 local library = require("config.notes_library")
+local index = require("config.notes_index")
+local tools = require("config.notes_tools")
 local search = require("config.notes_search")
 local controller = require("config.notes_controller")
 local M = {}
@@ -94,6 +96,9 @@ local home_items = {
 	{ "i", "收件匣" },
 	{ "s", "搜尋全文" },
 	{ "l", "標題／摘要／檔名" },
+	{ "#", "標籤搜尋" },
+	{ "D", "待辦清單" },
+	{ "T", "從模板新增" },
 	{ "z", "整理收件匣" },
 	{ "e", "快速追加" },
 	{ "g", "目前專案筆記" },
@@ -101,6 +106,11 @@ local home_items = {
 	{ "u", "未儲存筆記" },
 }
 local note_items = {
+	y = "插入筆記連結",
+	f = "開啟筆記連結",
+	V = "反向引用",
+	x = "切換本行待辦",
+	M = "搬移／改名",
 	a = "在同一目錄新增",
 	k = "切換手把與原生按鍵",
 	m = "手把筆記選單",
@@ -132,6 +142,15 @@ function M.excerpt(lines, first, last)
 end
 
 function M.setup()
+	api.nvim_create_autocmd("TextChangedI", {
+		group = api.nvim_create_augroup("NotesLinks", { clear = true }),
+		pattern = "*.[mM][dD]",
+		callback = function(ev)
+			if fn.getline("."):sub(1, fn.col(".") - 1):sub(-2) == "[[" and M.is_note(ev.buf) then
+				index.complete(M.root())
+			end
+		end,
+	})
 	api.nvim_create_autocmd("BufWritePost", {
 		group = api.nvim_create_augroup("NotesLastEdit", { clear = true }),
 		callback = function(ev)
@@ -426,7 +445,7 @@ function M.open(key, lines, gamepad)
 	local function back()
 		local b = api.nvim_get_current_buf()
 		local info = notes[b]
-		if info.append and not vim.b.notes_capture then
+		if info.jump or (info.append and not vim.b.notes_capture) then
 			notes[b] = info.previous or {}
 		end
 		if info.parent and api.nvim_buf_is_valid(info.parent) then
@@ -602,58 +621,71 @@ function M.open(key, lines, gamepad)
 		menu("快速追加", items)
 	end
 
-	local function organize(keys)
-		local function move_menu()
-			local b = api.nvim_get_current_buf()
-			local src = api.nvim_buf_get_name(b)
-			if vim.bo[b].modified or not valid(src) then
-				return vim.notify("請先儲存筆記", vim.log.levels.WARN)
+	local function move_menu()
+		local b = api.nvim_get_current_buf()
+		local src = api.nvim_buf_get_name(b)
+		if not valid(src) then
+			return vim.notify("請先儲存筆記", vim.log.levels.WARN)
+		end
+		local function apply(name, rows)
+			if not name or name == "" or api.nvim_get_current_buf() ~= b or api.nvim_buf_get_name(b) ~= src then
+				return
 			end
-			local function move(name)
-				if not name or name == "" or api.nvim_get_current_buf() ~= b or api.nvim_buf_get_name(b) ~= src then
-					return
-				end
-				local ok, path = pcall(library.move, root, b, name)
-				if not ok then
-					return vim.notify(tostring(path), vim.log.levels.WARN)
-				end
-				for _, paths in ipairs({ s.recent, s.pins }) do
-					for i, old in ipairs(paths) do
-						if old == src then
-							paths[i] = path
-						end
+			local ok, path = pcall(index.move, root, b, name, rows)
+			if not ok then
+				return vim.notify(tostring(path), vim.log.levels.WARN)
+			end
+			for _, paths in ipairs({ s.recent, s.pins }) do
+				for i, old in ipairs(paths) do
+					if old == src then
+						paths[i] = path
 					end
 				end
-				s.views[path], s.views[src] = s.views[src], nil
-				if s.edited == src then
-					s.edited = path
-				end
-				notes[b].resume = nil
-				persist(root, s)
-				vim.notify("已移至 " .. vim.fs.relpath(root, path))
 			end
-			local items = {}
-			local suggested = library.suggest(src)
-			for _, dir in ipairs({ "knowledge", "projects", "runbooks", "archive", "inbox" }) do
-				local name = dir .. "/" .. suggested
-				local key = dir == "knowledge" and "n" or dir:sub(1, 1)
-				table.insert(items, {
-					label = "(" .. key .. ") " .. name,
-					key = key,
-					action = function()
-						move(name)
-					end,
-				})
+			s.views[path], s.views[src] = s.views[src], nil
+			if s.edited == src then
+				s.edited = path
 			end
+			notes[b].resume = nil
+			persist(root, s)
+			vim.notify("已移至 " .. vim.fs.relpath(root, path))
+		end
+		local function move(name)
+			if not name or name == "" then
+				return
+			end
+			local rows = index.references(index.read(root), src)
+			local function confirm()
+				apply(name, rows)
+			end
+			if #rows > 0 then
+				return tools.preview(rows, name, confirm, move_menu)
+			end
+			confirm()
+		end
+		local items = {}
+		local suggested = library.suggest(src)
+		for _, dir in ipairs({ "knowledge", "projects", "runbooks", "archive", "inbox" }) do
+			local name = dir .. "/" .. suggested
+			local key = dir == "knowledge" and "n" or dir:sub(1, 1)
 			table.insert(items, {
-				label = "自訂相對路徑／改名 (e)",
-				key = "e",
+				label = "(" .. key .. ") " .. name,
+				key = key,
 				action = function()
-					vim.ui.input({ prompt = "筆記路徑 ", default = "inbox/" .. suggested }, move)
+					move(name)
 				end,
 			})
-			menu("整理收件匣", items)
 		end
+		table.insert(items, {
+			label = "自訂相對路徑／改名 (e)",
+			key = "e",
+			action = function()
+				vim.ui.input({ prompt = "筆記路徑 ", default = vim.fs.relpath(root, src) }, move)
+			end,
+		})
+		menu("搬移／改名", items)
+	end
+	local function organize(keys)
 		if vim.fs.dirname(api.nvim_buf_get_name(0)) == vim.fs.joinpath(root, "inbox") and M.is_note(0) then
 			notes[api.nvim_get_current_buf()] = notes[api.nvim_get_current_buf()] or {}
 			return move_menu()
@@ -731,7 +763,48 @@ function M.open(key, lines, gamepad)
 			},
 		})
 	end
-	local function actions()
+	local actions
+	local function related(key, keys)
+		local source, view = api.nvim_get_current_buf(), fn.winsaveview()
+		local parent = M.is_note(source) and keys and actions or nil
+		local function jump(item, row, col)
+			local buf = item.buf or fn.bufadd(item.path)
+			if
+				not valid(item.path) and not (api.nvim_buf_is_loaded(buf) and api.nvim_buf_get_name(buf) == item.path)
+			then
+				return vim.notify("找不到筆記：" .. item.rel, vim.log.levels.WARN)
+			end
+			set_keys(keys)
+			switch(buf)
+			vim.bo[buf].buflisted = true
+			track(buf, { jump = true, parent = source, view = view, previous = notes[buf] })
+			if row then
+				api.nvim_win_set_cursor(win, { row, col })
+				vim.cmd("normal! zvzz")
+			end
+			remember()
+		end
+		if key == "T" then
+			return tools.templates(root, project_dir, function(lines)
+				capture(nil, lines, keys)
+			end, parent)
+		end
+		if key == "y" then
+			return tools.insert(index.names(root), parent)
+		end
+		local browse = ({ f = tools.follow, V = tools.backlinks, ["#"] = tools.tags, D = tools.tasks })[key]
+		browse(index.read(root), jump, parent)
+	end
+	local function tool(key, label)
+		return {
+			label = label .. " (" .. key .. ")",
+			key = key,
+			action = function()
+				related(key, true)
+			end,
+		}
+	end
+	actions = function()
 		local browse = {
 			label = "瀏覽其他筆記 (→ / l)",
 			action = function()
@@ -799,6 +872,14 @@ function M.open(key, lines, gamepad)
 					organize(true)
 				end,
 			},
+			tool("f", note_items.f),
+			tool("y", note_items.y),
+			tool("V", "反向引用"),
+			tool("#", "標籤搜尋"),
+			tool("T", "從模板新增"),
+			tool("D", "待辦清單"),
+			{ label = "切換本行待辦 (x)", key = "x", action = index.toggle },
+			{ label = "搬移／改名 (M)", key = "M", action = move_menu },
 			{ label = "原生按鍵 (:NotesKeys)", action = session.toggle },
 			{ label = "手把選單 (Space)", action = require("config.gamepad").open },
 			require("config.gamepad").alt_d_item(),
@@ -903,6 +984,11 @@ function M.open(key, lines, gamepad)
 		end,
 		u = drafts,
 	}
+	for _, key in ipairs({ "#", "T", "D" }) do
+		choices[key] = function(keys)
+			related(key, keys)
+		end
+	end
 	show_home = function()
 		if api.nvim_get_current_buf() ~= home then
 			switch(home)
@@ -954,6 +1040,14 @@ function M.open(key, lines, gamepad)
 	end)
 	bind({ "<CR>" }, function()
 		choices[home_items[fn.line(".")][1]](enabled)
+	end)
+	bind({ "<LeftMouse>" }, function()
+		local pos = fn.getmousepos()
+		-- Below the list the position clamps to the last item, so compare rows.
+		if pos.winid == win and fn.screenpos(win, pos.line, 1).row == pos.screenrow then
+			return choices[home_items[pos.line][1]](enabled)
+		end
+		native("<LeftMouse>")
 	end)
 	for _, item in ipairs(home_items) do
 		local shortcut = item[1]
@@ -1013,6 +1107,10 @@ function M.open(key, lines, gamepad)
 			if action == "m" then
 				actions()
 			end
+		elseif action == "x" then
+			index.toggle()
+		elseif action == "M" then
+			move_menu()
 		elseif action == "o" then
 			dispatch("outline")
 		elseif action == "t" then
@@ -1025,6 +1123,8 @@ function M.open(key, lines, gamepad)
 			save(true)
 		elseif action == "a" then
 			capture(vim.fs.dirname(api.nvim_buf_get_name(b)), nil, false)
+		else
+			related(action, enabled)
 		end
 	end
 	session.run(key, lines, gamepad)
