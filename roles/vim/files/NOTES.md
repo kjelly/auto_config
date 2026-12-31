@@ -4,7 +4,9 @@
 
 在可編輯的一般檔案或空白 Buffer 中，按 **Space Space Enter** 即可在游標前輸入（原生 `i`）。按 **Space Space ↓ Enter** 開始逐字選取（原生 `v`），方向鍵調整範圍。兩者皆可按 Esc 返回一般模式。
 
-手把主選單的 Backspace 和 Esc 都會關閉選單。一般模式按 **Space Space →** 或執行 `:NotesBrowse`。進入後全用單鍵。原本的 Leader（逗號）、LocalLeader（空格）、程式編輯和終端按鍵不變。
+手把主選單按 ← 或 `h` 可關閉選單，Backspace 和 Esc 也保留。一般模式按 **Space Space →**、**Space Space l** 或執行 `:NotesBrowse`。進入後全用單鍵。原本的 Leader（逗號）、LocalLeader（空格）、程式編輯和終端按鍵不變。
+
+手把選單與筆記的一般模式可用 `h j k l` 對應 ← ↓ ↑ →。例如首頁按 `l` 進入目錄，閱讀時 `h/l` 翻半頁，修正時 `h/l` 逐字移動。文字輸入及 fzf 查詢仍可輸入這四個字母。
 
 ## 最常用的流程
 

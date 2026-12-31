@@ -474,7 +474,7 @@ function M.open()
 			title = "筆記首頁",
 			home = true,
 			rows = rows,
-			hint = "Enter 開啟  Tab 搜尋  → 目錄  Esc 離開",
+			hint = "Enter 開啟  Tab 搜尋  →/l 目錄  Esc 離開",
 			select = function(item)
 				item.action()
 			end,
@@ -538,13 +538,19 @@ function M.open()
 			ui.motion(k)
 		end
 	end
+	local aliases = { Left = "h", Down = "j", Up = "k", Right = "l" }
+	local map_opts = { buffer = buf, nowait = true, silent = true }
 	for _, k in ipairs({ "Up", "Down", "Left", "Right", "Tab", "Space", "BS", "Esc", "CR" }) do
-		vim.keymap.set("n", "<" .. k .. ">", function()
+		local function handle()
 			local ok, err = pcall(dispatch, k)
 			if not ok then
 				vim.notify(tostring(err), vim.log.levels.WARN)
 			end
-		end, { buffer = buf, nowait = true, silent = true })
+		end
+		vim.keymap.set("n", "<" .. k .. ">", handle, map_opts)
+		if aliases[k] then
+			vim.keymap.set("n", aliases[k], handle, map_opts)
+		end
 	end
 	-- Some terminals encode Backspace as Ctrl-H, globally mapped to Left.
 	vim.keymap.set("i", "<C-h>", "<BS>", { buffer = buf, nowait = true })

@@ -70,7 +70,7 @@ local function choose(ctx, title, items, shortcut)
 		col = math.max(0, math.floor((vim.o.columns - width - 2) / 2)),
 		title = " " .. title .. " ",
 		title_pos = "center",
-		footer = shortcut and " ↑↓ 選擇 · → 筆記 · Enter 執行 · Esc 返回 " or " ↑↓ / Tab 選擇 · Enter 執行 · Esc 返回 ",
+		footer = shortcut and " ↑↓/jk 選擇 · →/l 筆記 · ←/h 返回 · Enter 執行 " or " ↑↓/jk 選擇 · Enter 執行 · ←/h 返回 ",
 		footer_pos = "center",
 	})
 	active_menu = win
@@ -121,14 +121,16 @@ local function choose(ctx, title, items, shortcut)
 		end)
 	end
 	if shortcut then
-		map("<Right>", function()
+		local function open_shortcut()
 			finish(shortcut)
-		end)
+		end
+		map("<Right>", open_shortcut)
+		map("l", open_shortcut)
 	end
 	map("<CR>", function()
 		finish(items[api.nvim_win_get_cursor(win)[1]])
 	end)
-	for _, key in ipairs({ "<Esc>", "<BS>", "q" }) do
+	for _, key in ipairs({ "<Esc>", "<BS>", "<Left>", "h", "q" }) do
 		map(key, function()
 			finish()
 		end)
