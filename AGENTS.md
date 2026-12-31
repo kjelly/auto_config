@@ -41,6 +41,38 @@ See [README.md](README.md) for tool ownership and optional package variables.
   through the configured Nushell directory-change hook.
 - Keep private settings and credentials out of tracked files.
 
+## Interaction design: small screens and gamepad input
+
+- Treat phones and handheld gaming devices as first-class targets when adding or
+  changing UI, TUI, menus, keybindings, navigation, or interaction workflows.
+- Design for narrow and short viewports in both portrait and landscape. Use
+  adaptive layouts, scrolling and compact menus; avoid fixed-size dialogs,
+  clipped controls, unnecessary split panes and excessive horizontal scrolling.
+  Keep the focused item, essential status and confirmation controls visible.
+- Assume the gamepad emulates a mouse and only these keyboard keys: arrow keys
+  (Up, Down, Left, Right), Tab, Space, Backspace, Esc and Enter. Do not assume
+  modifier keys, letter keys, function keys or native gamepad APIs are available.
+- All core non-text-entry workflows must be achievable with these keys alone,
+  with mouse interaction as an additional supported path. Provide an accessible
+  menu or equivalent fallback for commands that otherwise require shortcuts.
+  Free-form text entry may use a physical or on-screen keyboard when necessary.
+- Keep navigation semantics consistent: arrows move selection or scroll, Tab
+  moves focus, Enter activates or confirms, Space selects/toggles or opens a
+  context-appropriate menu, Esc cancels/closes, and Backspace navigates back
+  outside text entry. Preserve normal editing semantics in text-entry contexts.
+- Avoid focus traps and dead ends. Users must be able to return to the parent
+  view, switch to another item and reopen global menus from nested views without
+  typing commands. Preserve existing keybindings where possible; inspect conflicts
+  and provide an alternative accessible path rather than silently overriding them.
+- Minimize repeated navigation, deep menu nesting and precision mouse operations.
+  Keep focus indicators clear, mouse targets usable, and destructive actions
+  explicitly confirmable and cancellable with the supported keys.
+- For interaction changes, validate representative small portrait and landscape
+  viewports, gamepad-equivalent keyboard-only navigation, mouse interaction, and
+  existing desktop workflows. Exercise opening, switching, confirming, cancelling
+  and returning from nested views; check focus visibility, clipping and keybinding
+  regressions. Report tested viewport sizes, input paths and any untested cases.
+
 ## Focused validation
 
 - Utility checks: `python3 -m unittest discover -s tests -v` (requires Nu).
