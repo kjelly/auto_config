@@ -47,7 +47,7 @@ local function restore(ctx, selection)
 end
 
 -- A normal-mode float keeps the menu usable with a gamepad without a search prompt.
-local function choose(ctx, title, items)
+local function choose(ctx, title, items, shortcut, switch_menu)
 	local buf = api.nvim_create_buf(false, true)
 	local labels, width = {}, 44
 	for i, item in ipairs(items) do
@@ -70,7 +70,8 @@ local function choose(ctx, title, items)
 		col = math.max(0, math.floor((vim.o.columns - width - 2) / 2)),
 		title = " " .. title .. " ",
 		title_pos = "center",
-		footer = " ↑↓ / Tab 選擇 · Enter 執行 · Esc 返回 ",
+		footer = shortcut and " ↑↓選擇  →筆記  Enter執行  ←返回 "
+			or " ↑↓ 選擇 · Enter 執行 · ← 返回 ",
 		footer_pos = "center",
 	})
 	active_menu = win
@@ -91,8 +92,8 @@ local function choose(ctx, title, items)
 		if return_focus == false then
 			return
 		end
-		vim.schedule(function()
-			if not restore(ctx, not item) then
+		local function run()
+			if not restore(ctx, not item or item.reselect) then
 				return
 			end
 			if item then
@@ -101,7 +102,13 @@ local function choose(ctx, title, items)
 					vim.notify("手把選單：" .. tostring(err), vim.log.levels.ERROR)
 				end
 			end
-		end)
+		end
+		-- Open the home screen before the next queued controller key is read.
+		if item and item.immediate then
+			run()
+		else
+			vim.schedule(run)
+		end
 	end
 	local function move(delta)
 		local row = api.nvim_win_get_cursor(win)[1]
@@ -120,13 +127,32 @@ local function choose(ctx, title, items)
 			move(-1)
 		end)
 	end
+	if switch_menu then
+		map("<Space>", function()
+			finish({ action = switch_menu })
+		end)
+	end
+	if shortcut then
+		local function open_shortcut()
+			finish(shortcut)
+		end
+		map("<Right>", open_shortcut)
+		map("l", open_shortcut)
+	end
 	map("<CR>", function()
 		finish(items[api.nvim_win_get_cursor(win)[1]])
 	end)
-	for _, key in ipairs({ "<Esc>", "<BS>", "q" }) do
+	for _, key in ipairs({ "<Esc>", "<BS>", "<Left>", "h", "q" }) do
 		map(key, function()
 			finish()
 		end)
+	end
+	for _, item in ipairs(items) do
+		if item.key then
+			map(item.key, function()
+				finish(item)
+			end)
+		end
 	end
 	api.nvim_create_autocmd("WinLeave", {
 		buffer = buf,
@@ -146,6 +172,11 @@ local function choose(ctx, title, items)
 			end)
 		end,
 	})
+end
+
+-- Allow other controller surfaces to reuse the same transient menu.
+function M.choose(title, items, switch_menu, shortcut)
+	choose(context(), title, items, shortcut, switch_menu)
 end
 
 local function copy(text, kind, label)
@@ -225,6 +256,23 @@ local function jump(keys)
 	end
 end
 
+function M.alt_d_item()
+	local terminal = vim.bo.filetype == "terminal"
+	return {
+		label = terminal and "上一個 Terminal (Alt+D)" or "切回上一個 Buffer (Alt+D)",
+		action = function()
+			if not terminal and vim.fn.bufnr("#") == -1 then
+				return vim.notify("沒有上一個 Buffer")
+			end
+			if vim.tbl_isempty(vim.fn.maparg("<M-d>", "n", false, true)) then
+				return vim.notify("找不到 Alt+D 快捷鍵", vim.log.levels.WARN)
+			end
+			-- Use the actual expression mapping after restoring the source window.
+			vim.cmd.normal({ args = { vim.keycode("<M-d>") } })
+		end,
+	}
+end
+
 local navigation = {
 	{ label = "切換 Buffer", action = picker("FzfBuffer", "FzfLua buffers") },
 	{ label = "開啟檔案", action = picker("FindFileCwd", "FzfLua files") },
@@ -267,7 +315,12 @@ function M.open()
 		add("複製選取文字", function()
 			copy(ctx.text, ctx.mode, "選取文字")
 		end)
+	elseif vim.bo[ctx.buf].buftype == "" and vim.bo[ctx.buf].modifiable and not vim.bo[ctx.buf].readonly then
+		add("在游標前輸入 (i)", function()
+			api.nvim_feedkeys("i", "in", false)
+		end)
 	end
+	add("開始選取文字 (v)", jump("v"))
 	add("開檔與跳轉 …", function()
 		choose(ctx, "開檔與跳轉", navigation)
 	end)
@@ -275,14 +328,7 @@ function M.open()
 		choose(ctx, "復原、重做與關閉", editing)
 	end)
 	add("編輯工作區筆記 (,esn)", function()
-		local mapping = vim.fn.maparg((vim.g.mapleader or "\\") .. "esn", "n", false, true)
-		if type(mapping.callback) ~= "function" then
-			error("找不到工作區筆記快捷鍵")
-		end
-		mapping.callback()
-	end)
-	add("開始選取文字", function()
-		vim.cmd.normal({ args = { "v" }, bang = true })
+		require("config.notes").open("g", nil, true)
 	end)
 	add("開始整行選取", function()
 		vim.cmd.normal({ args = { "V" }, bang = true })
@@ -334,10 +380,36 @@ function M.open()
 			vim.cmd.update()
 		end)
 	end
-	choose(ctx, "手把選單", items)
+	local notes
+	if not ctx.mode then
+		notes = {
+			label = "瀏覽筆記 →",
+			immediate = true,
+			action = function()
+				require("config.notes").open()
+			end,
+		}
+		table.insert(items, notes)
+	end
+	local switch_menu
+	if not ctx.mode and require("config.notes").is_note(ctx.buf) then
+		switch_menu = require("config.notes").menu
+		table.insert(items, { label = "筆記操作 (Space)", action = switch_menu })
+	end
+	add(ctx.mode and "追加選取文字到筆記 (,ne)" or "快速追加到筆記 (,ne)", function()
+		local notes_api = require("config.notes")
+		local lines = ctx.mode and notes_api.excerpt(ctx.text, ctx.anchor[2], ctx.cursor[1]) or nil
+		notes_api.open("e", lines, true)
+	end)
+	if not ctx.mode then
+		-- Up wraps from the first item, regardless of the buffer type.
+		table.insert(items, M.alt_d_item())
+	end
+	choose(ctx, "手把選單", items, notes, switch_menu)
 end
 
 function M.setup()
+	require("config.notes").setup()
 	vim.keymap.set({ "n", "x" }, "<Space><Space>", M.open, { silent = true, desc = "手把選單" })
 	api.nvim_create_user_command("GamepadMenu", M.open, { desc = "開啟手把選單", force = true })
 end

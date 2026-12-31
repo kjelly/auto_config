@@ -413,10 +413,6 @@ nnoremap <silent> <leader>mc :delmarks!<cr>
 nnoremap <silent> <leader>md :delmarks!<cr>
 nnoremap <silent> <leader>mg `.
 
-nnoremap <silent> <leader>nl :Note<cr>
-nnoremap <silent> <leader>ns :NoteSearch<cr>
-
-
 nnoremap <silent> <leader>wsh :split<cr>
 nnoremap <silent> <leader>wsv :vsplit<cr>
 nnoremap <silent> <leader>wqa :wqa<cr>
